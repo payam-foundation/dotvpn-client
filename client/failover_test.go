@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/payam-foundation/dotvpn-wire/transport"
+	wireprobe "github.com/payam-foundation/dotvpn-wire/transport/probe"
 )
 
 // fullSession authenticates but refuses every stream, as a node at capacity does.
@@ -26,10 +27,10 @@ func (busySession) OpenStream(context.Context, string) (net.Conn, error) {
 
 // A full node must fail the data-plane probe; a per-user cap must not.
 func TestVerifyDataPlaneFullVersusBusy(t *testing.T) {
-	if _, err := verifyDataPlane(context.Background(), fullSession{}, DefaultProbeTarget); err == nil {
+	if _, err := wireprobe.VerifyDataPlane(context.Background(), fullSession{}, DefaultProbeTarget); err == nil {
 		t.Fatal("ErrFull passed the probe")
 	}
-	if _, err := verifyDataPlane(context.Background(), busySession{}, DefaultProbeTarget); err != nil {
+	if _, err := wireprobe.VerifyDataPlane(context.Background(), busySession{}, DefaultProbeTarget); err != nil {
 		t.Fatalf("ErrBusy failed the probe: %v", err)
 	}
 }

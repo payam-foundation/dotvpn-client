@@ -62,6 +62,12 @@ func (e *Engine) Keep(ctx context.Context, h Hooks) {
 				backoff = minBackoff
 				continue
 			}
+			if errors.Is(err, ErrUpgradeRequired) { // retrying cannot help; the app must be updated
+				if h.OnFail != nil {
+					h.OnFail(err, 0)
+				}
+				return
+			}
 			stale = errors.Is(err, transport.ErrFull)
 			if h.OnFail != nil {
 				h.OnFail(err, backoff)

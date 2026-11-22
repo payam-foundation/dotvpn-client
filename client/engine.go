@@ -20,7 +20,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/payam-foundation/dotvpn-wire/discovery"
 	"github.com/payam-foundation/dotvpn-wire/transport"
+	wireprobe "github.com/payam-foundation/dotvpn-wire/transport/probe"
 	"github.com/payam-foundation/dotvpn-wire/transport/reverse"
 )
 
@@ -29,9 +31,12 @@ type EngineConfig struct {
 	Endpoints []transport.Endpoint
 	Dialers   map[transport.Kind]transport.Dialer
 	Token     transport.TokenSource
-	// Stagger is the delay before the next ladder rung starts racing while
-	// earlier rungs are still connecting. Default 400ms.
+	// Stagger is the delay before the next direct rung starts racing while
+	// earlier rungs are still connecting; it overrides Race.DirectStagger when
+	// set. Default 300ms.
 	Stagger time.Duration
+	// Race tunes the two-tier carrier race; zero fields take the defaults.
+	Race RacePolicy
 	// Cooldown is how long a failed endpoint is tried last. Default 30s.
 	Cooldown time.Duration
 	// ProbeTarget ("host:port") enables data-plane verification: a new
@@ -55,8 +60,43 @@ type EngineConfig struct {
 	// current. Keep calls it before reconnecting after a long session or a
 	// full node. Optional; it should return within a few seconds.
 	Refresh func(ctx context.Context)
-	Log     *slog.Logger
+	// Platform ("android", "darwin", "windows", "linux") and Version identify
+	// this build to the signed client policy. A Version that is not semver
+	// ("dev", "") is never gated.
+	Platform, Version string
+	Log               *slog.Logger
 }
+
+// RacePolicy tunes how rungs race. The direct tier (edge carriers) goes first
+// and gets DirectBudget before in-country relays join the race.
+type RacePolicy struct {
+	DirectStagger time.Duration // default 300ms
+	DirectBudget  time.Duration // default 2.5s; only applies when relays exist
+	RelayStagger  time.Duration // default 750ms
+	RelayConc     int           // concurrent relay attempts; default 2
+}
+
+func (p RacePolicy) withDefaults(stagger time.Duration) RacePolicy {
+	if stagger > 0 {
+		p.DirectStagger = stagger
+	}
+	if p.DirectStagger <= 0 {
+		p.DirectStagger = 300 * time.Millisecond
+	}
+	if p.DirectBudget <= 0 {
+		p.DirectBudget = 2500 * time.Millisecond
+	}
+	if p.RelayStagger <= 0 {
+		p.RelayStagger = 750 * time.Millisecond
+	}
+	if p.RelayConc <= 0 {
+		p.RelayConc = 2
+	}
+	return p
+}
+
+// maxWinners bounds the per-network winner memory.
+const maxWinners = 16
 
 // Engine multiplexes tunnels over one live session.
 type Engine struct {
@@ -72,10 +112,14 @@ type Engine struct {
 	fails    map[string]int
 	since    time.Time
 	health   map[string]epHealth
+	policy   *discovery.ClientPolicy
 
 	// netGen counts physical network changes; knowledge learned under an
 	// older generation (cool-downs, latencies) no longer applies.
 	netGen     uint64
+	netID      string             // caller's identity of the current network, "" if unknown
+	pendingNet string             // netID the debounced roam will switch to
+	winners    map[string]string  // netID -> endpoint key that last connected there
 	roam       *time.Timer        // pending debounced NetworkChanged
 	cancelRace context.CancelFunc // aborts the connect in flight
 
@@ -95,9 +139,7 @@ const (
 
 // NewEngine builds an Engine; call Run to start the fallback ladder.
 func NewEngine(c EngineConfig) *Engine {
-	if c.Stagger == 0 {
-		c.Stagger = 400 * time.Millisecond
-	}
+	c.Race = c.Race.withDefaults(c.Stagger)
 	if c.Cooldown == 0 {
 		c.Cooldown = 30 * time.Second
 	}
@@ -250,7 +292,12 @@ func (e *Engine) DialPacket(ctx context.Context, addr string) (net.Conn, error) 
 // cellular, new gateway). Bursts are coalesced. The live session is closed
 // without penalising its endpoint, what was learned about the old network is
 // forgotten, and Keep reconnects at once.
-func (e *Engine) NetworkChanged() {
+func (e *Engine) NetworkChanged() { e.NetworkChangedTo("") }
+
+// NetworkChangedTo is NetworkChanged with an opaque id for the new network
+// (e.g. the platform's network handle). The engine remembers which endpoint
+// won on each id and tries it first when the id comes back. "" means unknown.
+func (e *Engine) NetworkChangedTo(id string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
@@ -259,6 +306,7 @@ func (e *Engine) NetworkChanged() {
 	if e.roam != nil {
 		e.roam.Stop()
 	}
+	e.pendingNet = id
 	e.roam = time.AfterFunc(roamDebounce, e.roamed)
 }
 
@@ -272,6 +320,10 @@ func (e *Engine) roamed() {
 	clear(e.cooldown)
 	clear(e.fails)
 	e.fast = false
+	e.netID = e.pendingNet
+	if k, ok := e.winners[e.netID]; ok && e.netID != "" {
+		e.prefer, e.fast = k, true
+	}
 	s, cancel := e.sess, e.cancelRace
 	e.sess = nil
 	e.mu.Unlock()
@@ -323,6 +375,9 @@ func (e *Engine) session(ctx context.Context) (transport.Session, error) {
 	if closed {
 		return nil, errors.New("client: engine closed")
 	}
+	if err := e.UpgradeError(); err != nil {
+		return nil, err
+	}
 	rctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	e.mu.Lock()
@@ -342,6 +397,12 @@ func (e *Engine) session(ctx context.Context) (transport.Session, error) {
 	e.sess, e.cur, e.prefer, e.since = s, ep, key(ep), time.Now()
 	delete(e.fails, key(ep))
 	delete(e.cooldown, key(ep))
+	if e.netID != "" {
+		if e.winners == nil || len(e.winners) >= maxWinners {
+			e.winners = map[string]string{}
+		}
+		e.winners[e.netID] = key(ep)
+	}
 	e.mu.Unlock()
 	e.cfg.Log.Info("ready", "id", EndpointID(ep))
 	e.notify()
@@ -550,7 +611,7 @@ func (e *Engine) dialProbed(ctx context.Context, ep transport.Endpoint) (transpo
 	if e.cfg.ProbeTarget == "" {
 		return s, nil
 	}
-	if _, err := verifyDataPlane(ctx, s, e.cfg.ProbeTarget); err != nil {
+	if _, err := wireprobe.VerifyDataPlane(ctx, s, e.cfg.ProbeTarget); err != nil {
 		_ = s.Close()
 		if errors.Is(err, transport.ErrUnauthorized) && e.cfg.OnUnauthorized != nil {
 			e.cfg.OnUnauthorized()
@@ -586,22 +647,23 @@ func (e *Engine) race(ctx context.Context) (transport.Session, transport.Endpoin
 		}
 	}
 
-	// Phase 1: Direct edge carriers (300ms stagger, max 2.5s budget before relay fallback).
+	rp := e.cfg.Race
+	// Phase 1: direct edge carriers, DirectBudget before relay fallback.
 	if len(direct) > 0 {
-		directBudget := 2500 * time.Millisecond
+		directBudget := rp.DirectBudget
 		if len(relays) == 0 {
 			directBudget = 0 // no relays to fall back to; direct owns the entire context
 		}
-		s, ep, err := e.raceTier(ctx, direct, 300*time.Millisecond, directBudget, len(direct))
+		s, ep, err := e.raceTier(ctx, direct, rp.DirectStagger, directBudget, len(direct))
 		if err == nil {
 			return s, ep, nil
 		}
 		e.cfg.Log.Debug("direct tier failed or timed out", "err", err)
 	}
 
-	// Phase 2: In-country relays (750ms stagger, max 2 concurrent attempts).
+	// Phase 2: in-country relays.
 	if len(relays) > 0 {
-		return e.raceTier(ctx, relays, 750*time.Millisecond, 0, 2)
+		return e.raceTier(ctx, relays, rp.RelayStagger, 0, rp.RelayConc)
 	}
 
 	return nil, transport.Endpoint{}, errors.New("client: all endpoints failed")
