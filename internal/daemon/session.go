@@ -608,7 +608,7 @@ func healthServers(eng *client.Engine) []ipc.Server {
 	for _, h := range eng.Health() {
 		sv := ipc.Server{
 			ID: h.ID, Name: serverName(h.Endpoint), Carrier: string(h.Endpoint.Kind),
-			Active: h.Active, LatencyMS: int(h.Latency.Milliseconds()), Error: h.Err,
+			Active: h.Active, LatencyMS: int(h.Latency.Milliseconds()), Error: h.Err, Full: h.Full,
 		}
 		if h.Endpoint.Params != nil {
 			sv.Country = h.Endpoint.Params["cc"]

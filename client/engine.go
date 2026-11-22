@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"sort"
 	"sync"
@@ -50,7 +51,11 @@ type EngineConfig struct {
 	// endpoint is tried. An unknown ID is ignored, so a stale pin cannot
 	// leave the client with an empty ladder.
 	Pin string
-	Log *slog.Logger
+	// Refresh re-fetches the server list so weights and closed nodes are
+	// current. Keep calls it before reconnecting after a long session or a
+	// full node. Optional; it should return within a few seconds.
+	Refresh func(ctx context.Context)
+	Log     *slog.Logger
 }
 
 // Engine multiplexes tunnels over one live session.
@@ -114,10 +119,22 @@ func NewEngine(c EngineConfig) *Engine {
 
 // SetEndpoints replaces the ladder, e.g. after a server list refresh. The
 // current session stays until it fails.
+//
+// A remembered endpoint the new list no longer carries (control hides closed
+// nodes) loses its sticky first place.
 func (e *Engine) SetEndpoints(eps []transport.Endpoint) {
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	e.eps = eps
-	e.mu.Unlock()
+	if e.prefer == "" || len(eps) == 0 {
+		return
+	}
+	for _, ep := range eps {
+		if hasKey(expandCandidates(ep), e.prefer) {
+			return
+		}
+	}
+	e.prefer, e.fast = "", false
 }
 
 // Status describes the active carrier, or "" when disconnected.
@@ -177,7 +194,7 @@ func (e *Engine) DialContext(ctx context.Context, network, addr string) (net.Con
 			errors.Is(err, transport.ErrBadGateway), ctx.Err() != nil:
 			return nil, err
 		}
-		e.drop(s)
+		e.drop(s, err)
 	}
 	return nil, lastErr
 }
@@ -224,7 +241,7 @@ func (e *Engine) DialPacket(ctx context.Context, addr string) (net.Conn, error) 
 			errors.Is(err, transport.ErrBadGateway), ctx.Err() != nil:
 			return nil, err
 		}
-		e.drop(s)
+		e.drop(s, err)
 	}
 	return nil, lastErr
 }
@@ -274,12 +291,12 @@ func (e *Engine) generation() uint64 {
 	return e.netGen
 }
 
-func (e *Engine) drop(s transport.Session) {
+func (e *Engine) drop(s transport.Session, cause error) {
 	dropped := false
 	e.mu.Lock()
 	if e.sess == s {
 		e.sess = nil
-		e.markCoolLocked(key(e.cur))
+		e.markCoolLocked(key(e.cur), errors.Is(cause, transport.ErrFull))
 		e.cfg.Log.Warn("rung fail", "id", EndpointID(e.cur))
 		dropped = true
 	}
@@ -345,8 +362,13 @@ func key(ep transport.Endpoint) string {
 	return string(ep.Kind) + "|" + ep.Addr + "|" + ep.Host + "|" + ep.Path
 }
 
-// markCoolLocked grows the cool-down for a failed endpoint. Caller holds e.mu.
-func (e *Engine) markCoolLocked(k string) {
+// fullCooldown is the least a node that answered "full" is left alone.
+const fullCooldown = 60 * time.Second
+
+// markCoolLocked grows the cool-down for a failed endpoint. A full node waits
+// at least fullCooldown, with jitter so a fleet of clients does not return to
+// it in step. Caller holds e.mu.
+func (e *Engine) markCoolLocked(k string, full bool) {
 	n := e.fails[k] + 1
 	e.fails[k] = n
 	d := e.cfg.Cooldown
@@ -357,9 +379,11 @@ func (e *Engine) markCoolLocked(k string) {
 		}
 		d *= 2
 	}
-	if d > maxCooldown {
-		d = maxCooldown
+	if full {
+		d = max(d, fullCooldown)
+		d += rand.N(d / 4)
 	}
+	d = min(d, maxCooldown)
 	e.cooldown[k] = time.Now().Add(d)
 }
 
@@ -461,10 +485,15 @@ func (e *Engine) order(eps []transport.Endpoint, skipCool bool) []transport.Endp
 	}
 	gen := e.netGen
 	fresh := func(ep transport.Endpoint) bool { return e.health[key(ep)].fresh(gen, now) }
+	// A loaded node (low control weight) looks proportionally slower, so
+	// latency alone does not pile everyone onto the nearest server.
+	score := func(ep transport.Endpoint) float64 {
+		return float64(e.health[key(ep)].latency) / max(ep.Weight(), 0.05)
+	}
 	sort.SliceStable(mid, func(i, j int) bool { // fresh and fast first, unknown keeps config order
 		fi, fj := fresh(mid[i]), fresh(mid[j])
 		if fi && fj {
-			return e.health[key(mid[i])].latency < e.health[key(mid[j])].latency
+			return score(mid[i]) < score(mid[j])
 		}
 		return fi && !fj
 	})
@@ -628,7 +657,7 @@ func (e *Engine) raceTier(ctx context.Context, tier []transport.Endpoint, stagge
 			e.cfg.Log.Debug("endpoint failed", "endpoint", r.ep.Label(), "err", r.err)
 			if ctx.Err() == nil { // an attempt cancelled by a roam is not an endpoint fault
 				e.mu.Lock()
-				e.markCoolLocked(key(r.ep))
+				e.markCoolLocked(key(r.ep), errors.Is(r.err, transport.ErrFull))
 				e.mu.Unlock()
 				e.persistCool()
 			}

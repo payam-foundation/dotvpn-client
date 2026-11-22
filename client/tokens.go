@@ -70,6 +70,12 @@ func (m *TokenManager) Start(ctx context.Context) error {
 	return nil
 }
 
+// RefreshNow fetches the token and endpoint list now and waits for it.
+func (m *TokenManager) RefreshNow(ctx context.Context) error {
+	m.init()
+	return m.refresh(ctx)
+}
+
 func (m *TokenManager) refresh(ctx context.Context) error {
 	r, err := m.Source.Refresh(ctx)
 	if r.Token != "" {

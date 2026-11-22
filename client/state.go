@@ -25,7 +25,7 @@ type State struct {
 }
 
 // stateMaxAge bounds how long a remembered endpoint is trusted.
-const stateMaxAge = 7 * 24 * time.Hour
+const stateMaxAge = 24 * time.Hour
 
 // StateStore persists State. Load returns the zero State when nothing usable
 // is stored; it never fails the caller, a lost hint only costs one ladder race.

@@ -102,7 +102,7 @@ func Endpoints(cfg string) (string, error) {
 }
 
 // ProbeServers dials each ladder rung once (non-recurring) and returns JSON
-// [{"id","name","carrier","country","latencyMs","error"}]. p must protect sockets when a
+// [{"id","name","carrier","country","latencyMs","error","full","cooldownMs"}]. p must protect sockets when a
 // tunnel is up; a no-op protector is fine while the VPN is off.
 func ProbeServers(cfgYAML, dataDir string, p Protector) (string, error) {
 	if p == nil {
@@ -149,12 +149,14 @@ func ProbeServers(cfgYAML, dataDir string, p Protector) (string, error) {
 
 func marshalProbeHealth(hs []client.Health) (string, error) {
 	type row struct {
-		ID        string `json:"id"`
-		Name      string `json:"name"`
-		Carrier   string `json:"carrier"`
-		Country   string `json:"country,omitempty"`
-		LatencyMS int    `json:"latencyMs"`
-		Error     string `json:"error"`
+		ID         string `json:"id"`
+		Name       string `json:"name"`
+		Carrier    string `json:"carrier"`
+		Country    string `json:"country,omitempty"`
+		LatencyMS  int    `json:"latencyMs"`
+		Error      string `json:"error"`
+		Full       bool   `json:"full,omitempty"`
+		CooldownMS int    `json:"cooldownMs,omitempty"`
 	}
 	out := make([]row, 0, len(hs))
 	for _, x := range hs {
@@ -162,10 +164,14 @@ func marshalProbeHealth(hs []client.Health) (string, error) {
 		if name == "" {
 			name = string(x.Endpoint.Kind)
 		}
-		out = append(out, row{
+		r := row{
 			ID: x.ID, Name: name, Carrier: string(x.Endpoint.Kind), Country: x.Endpoint.Params["cc"],
-			LatencyMS: int(x.Latency.Milliseconds()), Error: x.Err,
-		})
+			LatencyMS: int(x.Latency.Milliseconds()), Error: x.Err, Full: x.Full,
+		}
+		if !x.Cooldown.IsZero() {
+			r.CooldownMS = int(time.Until(x.Cooldown).Milliseconds())
+		}
+		out = append(out, r)
 	}
 	b, err := json.Marshal(out)
 	return string(b), err

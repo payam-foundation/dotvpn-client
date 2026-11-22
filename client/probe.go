@@ -60,14 +60,22 @@ func expandCandidates(ep transport.Endpoint) []transport.Endpoint {
 // extra handshake per multi-IP endpoint per connect. Hand the live session
 // over if that cost shows up.
 func Probe(ctx context.Context, eps []transport.Endpoint, dialers map[transport.Kind]transport.Dialer, tok transport.TokenSource, target string, conc int) []Ranked {
+	out, _ := probe(ctx, eps, dialers, tok, target, conc)
+	return out
+}
+
+// probe is Probe plus the failure of each endpoint that did not make the
+// ranking, keyed by key(ep), so callers can tell a full node from a dead one.
+func probe(ctx context.Context, eps []transport.Endpoint, dialers map[transport.Kind]transport.Dialer, tok transport.TokenSource, target string, conc int) ([]Ranked, map[string]error) {
 	if conc <= 0 {
 		conc = 4
 	}
 	var (
-		mu  sync.Mutex
-		out []Ranked
-		wg  sync.WaitGroup
-		sem = make(chan struct{}, conc)
+		mu   sync.Mutex
+		out  []Ranked
+		errs = map[string]error{}
+		wg   sync.WaitGroup
+		sem  = make(chan struct{}, conc)
 	)
 	for _, ep := range eps {
 		d, ok := dialers[ep.Kind]
@@ -86,8 +94,14 @@ func Probe(ctx context.Context, eps []transport.Endpoint, dialers map[transport.
 			pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			defer cancel()
 			t0 := time.Now()
+			fail := func(err error) {
+				mu.Lock()
+				errs[key(ep)] = err
+				mu.Unlock()
+			}
 			s, err := d.Dial(pctx, ep, tok)
 			if err != nil {
+				fail(err)
 				return
 			}
 			defer s.Close()
@@ -95,6 +109,7 @@ func Probe(ctx context.Context, eps []transport.Endpoint, dialers map[transport.
 			if target != "" {
 				fb, err := verifyDataPlane(pctx, s, target)
 				if err != nil {
+					fail(err)
 					return
 				}
 				r.FirstByte = fb
@@ -106,16 +121,17 @@ func Probe(ctx context.Context, eps []transport.Endpoint, dialers map[transport.
 	}
 	wg.Wait()
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Total() < out[j].Total() })
-	return out
+	return out, errs
 }
 
 // verifyDataPlane proves the tunnel carries traffic end to end: one stream to
 // target, GET /generate_204, expect 204. A TLS handshake alone does not (a
 // censor can pass the handshake and drop everything after it).
 //
-// A reply from the node that refuses the destination (policy, busy, upstream
-// unreachable) still proves the carrier and token work, so it is not a
-// failure; only silence or a wrong answer is.
+// A reply from the node that refuses the destination (policy, per-user cap,
+// upstream unreachable) still proves the carrier and token work, so it is not
+// a failure; only silence or a wrong answer is. ErrFull is a failure: the node
+// will not take this member, so it must not win a race.
 func verifyDataPlane(ctx context.Context, s transport.Session, target string) (time.Duration, error) {
 	const budget = 8 * time.Second
 	ctx, cancel := context.WithTimeout(ctx, budget)

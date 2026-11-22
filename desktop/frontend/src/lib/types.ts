@@ -34,6 +34,8 @@ export interface Server {
   latencyMs?: number;
   error?: string;
   cooldownMs?: number;
+  /** At capacity and refusing new members; the engine tries another. */
+  full?: boolean;
 }
 
 export interface Account {

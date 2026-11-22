@@ -44,9 +44,10 @@ type Helper struct {
 
 	mu sync.Mutex // guards the config file
 
-	probeMu  sync.Mutex
-	probeMS  map[string]int
-	probeErr map[string]string
+	probeMu   sync.Mutex
+	probeMS   map[string]int
+	probeErr  map[string]string
+	probeFull map[string]bool
 }
 
 // New returns a Helper keeping its config at path.
@@ -402,7 +403,7 @@ func (h *Helper) ProbeServers() ([]ipc.Server, error) {
 		}
 		out = append(out, ipc.Server{
 			ID: x.ID, Name: name, Country: cc, Carrier: string(x.Endpoint.Kind),
-			LatencyMS: int(x.Latency.Milliseconds()), Error: x.Err,
+			LatencyMS: int(x.Latency.Milliseconds()), Error: x.Err, Full: x.Full,
 		})
 	}
 	h.storeProbe(out)
@@ -414,9 +415,11 @@ func (h *Helper) storeProbe(sv []ipc.Server) {
 	defer h.probeMu.Unlock()
 	h.probeMS = map[string]int{}
 	h.probeErr = map[string]string{}
+	h.probeFull = map[string]bool{}
 	for _, s := range sv {
 		h.probeMS[s.ID] = s.LatencyMS
 		h.probeErr[s.ID] = s.Error
+		h.probeFull[s.ID] = s.Full
 	}
 }
 
@@ -432,6 +435,7 @@ func (h *Helper) applyProbe(sv []ipc.Server) {
 		}
 		if sv[i].Error == "" {
 			sv[i].Error = h.probeErr[sv[i].ID]
+			sv[i].Full = sv[i].Full || h.probeFull[sv[i].ID]
 		}
 	}
 }

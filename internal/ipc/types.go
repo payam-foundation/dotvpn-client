@@ -78,6 +78,9 @@ type Server struct {
 	LatencyMS int    `json:"latencyMs,omitempty"`
 	// Error is the last failure of this endpoint, empty after a success.
 	Error string `json:"error,omitempty"`
+	// Full marks a server that is at capacity and refusing new members; the
+	// client tries another and retries this one after its cool-down.
+	Full bool `json:"full,omitempty"`
 	// CooldownMS is how long until a failed endpoint is preferred again.
 	CooldownMS int `json:"cooldownMs,omitempty"`
 }

@@ -111,6 +111,11 @@ func NewEngine(ctx context.Context, p Params) (*client.Engine, error) {
 		}
 		tm.Source = source
 		ecfg.Token, ecfg.OnUnauthorized = tm.Token, tm.Refresh
+		ecfg.Refresh = func(ctx context.Context) {
+			if err := tm.RefreshNow(ctx); err != nil {
+				p.Log.Debug("list refresh failed", "err", err)
+			}
+		}
 		eng := client.NewEngine(ecfg)
 		tm.OnEndpoints = func(r discovery.Result) {
 			live.merge(r.Endpoints)
