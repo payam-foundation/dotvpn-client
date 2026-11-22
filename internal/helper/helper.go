@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -207,7 +208,7 @@ func (h *Helper) Connect() error {
 	if !on {
 		h.log.Warn("connect", "mode", "proxy")
 	}
-	err = h.sess.Start(daemon.Options{Config: &cfg, Dir: filepath.Dir(h.path), Diag: h.ring})
+	err = h.sess.Start(daemon.Options{Config: &cfg, Dir: filepath.Dir(h.path), Diag: h.ring, Version: AppVersion})
 	switch {
 	case errors.Is(err, daemon.ErrNotConfigured):
 		return ipc.Coded(ipc.CodeNotConfigured, err)
@@ -383,7 +384,7 @@ func (h *Helper) ProbeServers() ([]ipc.Server, error) {
 	cfg.Tun.DNS = bypassDNS(c.Tun.DNSPreset, c.Tun.DNS)
 	eng, err := app.NewEngine(ctx, app.Params{
 		Config: &cfg, Dir: filepath.Dir(h.path),
-		Opts: transport.Options{}, Log: h.log,
+		Opts: transport.Options{}, Platform: runtime.GOOS, Version: AppVersion, Log: h.log,
 	})
 	if err != nil {
 		h.log.Warn("probe skipped", "err", err)
@@ -453,7 +454,7 @@ func (h *Helper) Settings() ipc.Settings {
 	}
 	return ipc.Settings{
 		FullTunnel: c.Tun.TunnelOn(), KillSwitch: c.Tun.KillSwitch,
-		DNS: c.Tun.DNS, DNSPreset: preset, DoH: c.Tun.DoH, Shaping: c.Tun.ShapingOn(), SystemDNS: readSystemDNS(),
+		DNS: c.Tun.DNS, DNSPreset: preset, DoH: c.Tun.DoH, Shaping: c.Tun.ShapingOn(), Fragment: c.FragmentMode() != transport.FragmentOff, SystemDNS: readSystemDNS(),
 		Pin: c.Pin, UseRelays: c.UseRelays, Carriers: selectableCarriers(c.Carriers),
 		DirectDomains: nonNil(c.Routing.DirectDomains), DirectCIDRs: nonNil(c.Routing.DirectCIDRs),
 		CrashReporting: c.CrashReporting,
@@ -473,6 +474,7 @@ func (h *Helper) SetSettings(s ipc.Settings) error {
 	c.Tun.KillSwitch = s.KillSwitch
 	c.Tun.DoH = s.DoH
 	c.Tun.Shaping = &s.Shaping
+	c.Tun.Fragment, c.Fragment = s.Fragment, false
 	if s.DNSPreset != "" {
 		c.Tun.DNSPreset = s.DNSPreset
 		c.Tun.DNS = dnsForPreset(s.DNSPreset, s.DNS) // empty for system; resolved at Connect

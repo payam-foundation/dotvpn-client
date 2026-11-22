@@ -18,6 +18,7 @@ let settings: Settings = {
   dnsPreset: "cloudflare",
   doh: false,
   shaping: true,
+  fragment: false,
   systemDns: "192.168.1.1",
   useRelays: q.has("viarelay"),
   carriers: [],
@@ -155,6 +156,7 @@ export const mockApi: Api = {
   }),
   revealReport: async () => {},
   discardReport: async () => {},
+  openUpdate: async () => {},
   installHelper: async () => {
     await new Promise((r) => setTimeout(r, frozen ? 60_000 : 600));
     helper = true;

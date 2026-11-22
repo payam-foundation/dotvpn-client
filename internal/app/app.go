@@ -23,12 +23,8 @@ import (
 	"github.com/payam-foundation/dotvpn-wire/auth"
 	"github.com/payam-foundation/dotvpn-wire/discovery"
 	"github.com/payam-foundation/dotvpn-wire/transport"
-	"github.com/payam-foundation/dotvpn-wire/transport/cdnws"
-	"github.com/payam-foundation/dotvpn-wire/transport/h2connect"
-	"github.com/payam-foundation/dotvpn-wire/transport/h3connect"
+	"github.com/payam-foundation/dotvpn-wire/transport/carriers"
 	"github.com/payam-foundation/dotvpn-wire/transport/reverse"
-	"github.com/payam-foundation/dotvpn-wire/transport/snowflake"
-	"github.com/payam-foundation/dotvpn-wire/transport/webtunnel"
 )
 
 // Params is what NewEngine needs besides the config.
@@ -40,18 +36,22 @@ type Params struct {
 	Opts transport.Options
 	// HTTP is the control-plane client; nil means the default.
 	HTTP *http.Client
-	Log  *slog.Logger
+	// Platform and Version identify this build to the signed client policy.
+	Platform, Version string
+	Log               *slog.Logger
 }
 
 // NewEngine builds the engine. With an account and control channels it also
 // starts the token manager (and fails if the first refresh does).
 func NewEngine(ctx context.Context, p Params) (*client.Engine, error) {
 	c := p.Config
-	p.Opts.Fragment, p.Opts.Upstream = c.Fragment, c.UpstreamProxy
+	p.Opts.Evasion = transport.Evasion{Fragment: c.FragmentMode(), Shape: c.Tun.ShapingOn()}
+	p.Opts.Upstream = c.UpstreamProxy
 	ecfg := client.EngineConfig{
 		Endpoints: eligibleEndpoints(c.Endpoints, c.UseRelays),
-		Dialers:   Dialers(p.Opts, c.UseRelays, c.Tun.ShapingOn()),
+		Dialers:   carriers.Dialers(p.Opts, c.UseRelays, c.Tun.ShapingOn()),
 		Pin:       c.Pin, Log: p.Log,
+		Platform: p.Platform, Version: p.Version,
 	}
 	if c.UpstreamProxy != "" { // UDP carriers cannot ride a TCP proxy
 		delete(ecfg.Dialers, transport.KindH3)
@@ -119,6 +119,7 @@ func NewEngine(ctx context.Context, p Params) (*client.Engine, error) {
 		eng := client.NewEngine(ecfg)
 		tm.OnEndpoints = func(r discovery.Result) {
 			live.merge(r.Endpoints)
+			eng.SetPolicy(r.Policy)
 			eng.SetEndpoints(eligibleEndpoints(r.Endpoints, c.UseRelays))
 		}
 		if err := tm.Start(ctx); err != nil {
@@ -146,23 +147,6 @@ func NewEngine(ctx context.Context, p Params) (*client.Engine, error) {
 		ecfg.Token = func() string { return tok }
 		return client.NewEngine(ecfg), nil
 	}
-}
-
-// Dialers returns the enabled carrier implementations. The ladder order comes
-// from the endpoint list, not from here.
-func Dialers(o transport.Options, useRelays, shaping bool) map[transport.Kind]transport.Dialer {
-	out := map[transport.Kind]transport.Dialer{
-		transport.KindH2:        h2connect.Dialer{Opts: o},
-		transport.KindH3:        h3connect.Dialer{Opts: o},
-		transport.KindCDNWS:     cdnws.Dialer{Opts: o},
-		transport.KindWebTunnel: webtunnel.Dialer{Opts: o},
-		transport.KindSnowflake: snowflake.Dialer{Opts: o},
-	}
-	if useRelays {
-		out[reverse.KindReverse] = reverse.Dialer{Opts: o, NoShaping: !shaping}
-		out[reverse.KindDNS] = reverse.Dialer{Opts: o, NoShaping: !shaping}
-	}
-	return out
 }
 
 func eligibleEndpoints(endpoints []transport.Endpoint, useRelays bool) []transport.Endpoint {

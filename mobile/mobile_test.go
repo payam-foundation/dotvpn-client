@@ -3,6 +3,7 @@
 package mobile
 
 import (
+	"encoding/json"
 	"net/netip"
 	"strings"
 	"sync/atomic"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/payam-foundation/dotvpn-client/client"
 	"github.com/payam-foundation/dotvpn-client/internal/config"
+	"github.com/payam-foundation/dotvpn-wire/discovery"
 	"github.com/payam-foundation/dotvpn-wire/invite"
 	"github.com/payam-foundation/dotvpn-wire/transport"
 )
@@ -125,5 +127,22 @@ func TestBuildReport(t *testing.T) {
 	p, err := BuildReport("not json", 0, "", true)
 	if err != nil || len(p.Blob) != 0 || p.Preview == "" {
 		t.Fatalf("preview: %+v %v", p, err)
+	}
+}
+
+func TestUpdateReportsRememberedVerdict(t *testing.T) {
+	mu.Lock()
+	lastUpgrade = client.Upgrade{Verdict: discovery.UpdateRequired, Latest: "2.0.0", URL: "https://x.test/apk"}
+	mu.Unlock()
+	t.Cleanup(func() { mu.Lock(); lastUpgrade = client.Upgrade{}; mu.Unlock() })
+	var got struct {
+		Required, Available bool
+		URL, Latest         string
+	}
+	if err := json.Unmarshal([]byte(Update()), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Required || got.Available || got.URL != "https://x.test/apk" || got.Latest != "2.0.0" {
+		t.Fatalf("Update = %+v", got)
 	}
 }

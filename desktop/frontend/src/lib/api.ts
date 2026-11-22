@@ -22,6 +22,7 @@ export interface Api {
   buildReport(windowMin: number, note: string, preview: boolean): Promise<ReportView>;
   revealReport(id: string): Promise<void>;
   discardReport(id: string): Promise<void>;
+  openUpdate(url: string): Promise<void>;
   installHelper(): Promise<void>;
   removeHelper(): Promise<void>;
   account(): Promise<Account>;
@@ -53,6 +54,7 @@ const wails: Api = {
   buildReport: (w, note, preview) => call("BuildReport", w, note, preview),
   revealReport: (id) => call("RevealReport", id),
   discardReport: (id) => call("DiscardReport", id),
+  openUpdate: (url) => call("OpenUpdate", url),
   installHelper: () => call("InstallHelper"),
   removeHelper: () => call("RemoveHelper"),
   account: () => call("Account"),

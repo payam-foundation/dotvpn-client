@@ -7,6 +7,7 @@ import (
 
 	"github.com/payam-foundation/dotvpn-wire/discovery"
 	"github.com/payam-foundation/dotvpn-wire/transport"
+	"github.com/payam-foundation/dotvpn-wire/transport/carriers"
 	"github.com/payam-foundation/dotvpn-wire/transport/reverse"
 )
 
@@ -21,10 +22,10 @@ func TestRelayTransportPolicy(t *testing.T) {
 	if got := eligibleEndpoints([]transport.Endpoint{direct, relay, dns}, true); len(got) != 3 {
 		t.Fatalf("relays enabled endpoints = %+v", got)
 	}
-	if got := Dialers(transport.Options{}, false, true); got[reverse.KindReverse] != nil || got[reverse.KindDNS] != nil {
+	if got := carriers.Dialers(transport.Options{}, false, true); got[reverse.KindReverse] != nil || got[reverse.KindDNS] != nil {
 		t.Fatalf("relays disabled dialers = %+v", got)
 	}
-	if got := Dialers(transport.Options{}, true, true); got[reverse.KindReverse] == nil || got[reverse.KindDNS] == nil {
+	if got := carriers.Dialers(transport.Options{}, true, true); got[reverse.KindReverse] == nil || got[reverse.KindDNS] == nil {
 		t.Fatalf("relays enabled dialers = %+v", got)
 	}
 

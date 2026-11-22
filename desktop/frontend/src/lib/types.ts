@@ -23,6 +23,10 @@ export interface Status {
   killSwitch: boolean;
   configured: boolean;
   at: string;
+  updateRequired?: boolean;
+  updateAvailable?: boolean;
+  updateUrl?: string;
+  latestVersion?: string;
 }
 
 export interface Server {
@@ -85,8 +89,10 @@ export interface Settings {
   dns: string;
   dnsPreset?: string;
   doh: boolean;
-  /** Pad relay records to fixed size buckets. */
+  /** Pad relay and direct carrier traffic to fixed size buckets. */
   shaping: boolean;
+  /** Split the TLS ClientHello at the server name. */
+  fragment: boolean;
   /** Host resolver Dot VPN sees when preset is system (read-only). */
   systemDns?: string;
   pin?: string;
@@ -149,6 +155,7 @@ export const emptySettings: Settings = {
   dnsPreset: "cloudflare",
   doh: false,
   shaping: true,
+  fragment: false,
   useRelays: false,
   carriers: [],
   directDomains: [],

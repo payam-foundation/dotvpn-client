@@ -141,7 +141,9 @@
   "settings.systemDnsHint": "The resolver your device is using right now.",
   "settings.systemDnsUnknown": "Not detected",
   "settings.shaping": "Hide traffic sizes",
-  "settings.shapingHint": "Pads relay traffic to fixed sizes. Uses more data.",
+  "settings.shapingHint": "Pads traffic to fixed sizes. Uses more data.",
+  "settings.fragment": "Split connection start",
+  "settings.fragmentHint": "Splits the first TLS packet to get past filters. Helps on some networks, TCP only.",
   "settings.doh": "DNS over HTTPS",
   "settings.dohHint": "For bypass and ECH lookups only.",
   "settings.carriers": "Protocols",
@@ -203,5 +205,11 @@
   "unit.gb": "GB",
   "unit.tb": "TB",
   "unit.perSecond": "/s",
-  "unit.ms": "ms"
+  "unit.ms": "ms",
+
+  "update.requiredTitle": "Update required",
+  "update.requiredBody": "This version of Dot VPN can no longer connect. Download the latest version to continue.",
+  "update.available": "A new version is available.",
+  "update.download": "Download",
+  "update.dismiss": "Dismiss"
 }

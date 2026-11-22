@@ -141,7 +141,9 @@
   "settings.systemDnsHint": "حل‌کننده‌ای که دستگاه شما همین حالا استفاده می‌کند.",
   "settings.systemDnsUnknown": "شناسایی نشد",
   "settings.shaping": "پنهان‌سازی اندازه ترافیک",
-  "settings.shapingHint": "ترافیک رله را به اندازه‌های ثابت پر می‌کند. داده بیشتری مصرف می‌شود.",
+  "settings.shapingHint": "ترافیک را به اندازه‌های ثابت پر می‌کند. داده بیشتری مصرف می‌شود.",
+  "settings.fragment": "تکه‌تکه کردن آغاز اتصال",
+  "settings.fragmentHint": "اولین بستهٔ TLS را برای عبور از فیلتر تقسیم می‌کند. در برخی شبکه‌ها کمک می‌کند، فقط TCP.",
   "settings.doh": "DNS روی HTTPS",
   "settings.dohHint": "فقط برای عبور و جستجوی ECH.",
   "settings.carriers": "پروتکل‌ها",
@@ -203,5 +205,11 @@
   "unit.gb": "گیگابایت",
   "unit.tb": "ترابایت",
   "unit.perSecond": " در ثانیه",
-  "unit.ms": "میلی‌ثانیه"
+  "unit.ms": "میلی‌ثانیه",
+
+  "update.requiredTitle": "به‌روزرسانی لازم است",
+  "update.requiredBody": "این نسخه از Dot VPN دیگر نمی‌تواند متصل شود. برای ادامه نسخهٔ جدید را دانلود کنید.",
+  "update.available": "نسخهٔ جدید در دسترس است.",
+  "update.download": "دانلود",
+  "update.dismiss": "بستن"
 }
