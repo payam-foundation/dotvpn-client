@@ -4,11 +4,21 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 )
 
 const unitPath = "/etc/systemd/system/" + Name + ".service"
+
+func runCmd(name string, args ...string) error {
+	out, err := exec.Command(name, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
 
 // Install writes the systemd unit and starts it. Needs root.
 func Install(s Spec) error {
