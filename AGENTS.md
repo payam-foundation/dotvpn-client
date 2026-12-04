@@ -38,6 +38,13 @@ cd desktop && CGO_ENABLED=1 GOWORK=off go build ./... && GOWORK=off go test ./..
 
 Design notes (GUI, helper, netstack): README.
 
+## CI
+
+- pull_request: test (pinned, main), security, cross, `pr-title`, `dco`. tag `v*` or `workflow_dispatch`: desktop packaging and release. schedule: weekly.
+- Required checks (exact names; renaming one needs a ruleset edit): `test (main)`, `test (pinned)`, `security`, `cross (linux/amd64)`, `cross (linux/arm64)`, `cross (darwin/amd64)`, `cross (darwin/arm64)`, `cross (windows/amd64)`, `cross (windows/arm64)`, `pr-title`, `dco`.
+- `main` is not re-tested on push; strict up-to-date merges make the PR run authoritative.
+- Lab: see CONTRIBUTING.md before dispatching.
+
 ## Flow
 
 Pull requests only, never push to `main`. PR title is a Conventional Commit, commits are signed off (`git commit -s`), merges are squash-only. Releases come from release-please. See `CONTRIBUTING.md`.
