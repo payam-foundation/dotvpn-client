@@ -21,7 +21,7 @@ export type Tab = "home" | "account" | "relay" | "settings";
 export type View = Tab | "invite";
 export type SettingsPage = "app" | "connection" | "dns" | "bypass";
 
-const connectionKeys = new Set<keyof Settings>(["fullTunnel", "killSwitch", "dns", "dnsPreset", "doh", "useRelays", "carriers", "directDomains", "directCidrs"]);
+const connectionKeys = new Set<keyof Settings>(["fullTunnel", "killSwitch", "dns", "dnsPreset", "doh", "shaping", "fragment", "useRelays", "carriers", "directDomains", "directCidrs"]);
 
 const defaultPrefs: Prefs = { language: "", theme: "system", startAtLogin: false, startMinimized: true };
 

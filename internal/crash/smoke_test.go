@@ -64,7 +64,7 @@ func TestLiveSentrySmoke(t *testing.T) {
 			Dsn:              android,
 			Release:          "smoke-android@" + token,
 			Environment:      "smoke",
-			SendDefaultPII:   false,
+			DataCollection:   &sentry.DataCollection{UserInfo: sentry.Set(false)},
 			TracesSampleRate: 0,
 		}); err != nil {
 			t.Fatal(err)

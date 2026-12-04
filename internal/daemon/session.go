@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -30,6 +31,7 @@ import (
 	"github.com/payam-foundation/dotvpn-client/internal/netwatch"
 	"github.com/payam-foundation/dotvpn-client/internal/router"
 	"github.com/payam-foundation/dotvpn-client/internal/tun"
+	"github.com/payam-foundation/dotvpn-wire/discovery"
 	"github.com/payam-foundation/dotvpn-wire/transport"
 )
 
@@ -40,6 +42,8 @@ type Options struct {
 	Dir string
 	// Diag is an optional L0 event ring (hashed endpoint ids only).
 	Diag *diag.Ring
+	// Version is this build's version for the client policy gate.
+	Version string
 }
 
 // ErrRunning is returned by Start while a session is active.
@@ -67,6 +71,8 @@ type Session struct {
 	full   bool
 	ks     bool
 	eng    *client.Engine
+	// upg outlives the engine so the blocker stays up after the session ends.
+	upg    client.Upgrade
 	exitIP string
 	// exitProbeDone is set after the exit-IP probe finishes (success or fail).
 	// While full tunnel is up and the probe is still running, Snapshot stays
@@ -94,7 +100,7 @@ func New(log *slog.Logger) *Session {
 		log:  log,
 		subs: map[chan ipc.Status]struct{}{},
 		build: func(ctx context.Context, o Options, opts transport.Options, ctl *http.Client) (*client.Engine, error) {
-			return app.NewEngine(ctx, app.Params{Config: o.Config, Dir: o.Dir, Opts: opts, HTTP: ctl, Log: log})
+			return app.NewEngine(ctx, app.Params{Config: o.Config, Dir: o.Dir, Opts: opts, HTTP: ctl, Platform: runtime.GOOS, Version: o.Version, Log: log})
 		},
 	}
 }
@@ -121,7 +127,7 @@ func (s *Session) Start(o Options) error {
 		cancel()
 		return ErrRunning
 	}
-	s.run, s.link, s.lastEr, s.eng = r, ipc.StateConnecting, "", nil
+	s.run, s.link, s.lastEr, s.eng, s.upg = r, ipc.StateConnecting, "", nil, client.Upgrade{}
 	s.full, s.ks = c.Tun.TunnelOn(), c.Tun.KillSwitch
 	s.exitIP, s.exitProbeDone = "", false
 	s.diag = o.Diag
@@ -199,7 +205,7 @@ func (s *Session) main(ctx context.Context, r *runState, o Options, opts transpo
 	if bypass != nil { // proxy-only sessions hold no tunnel to repair
 		go netwatch.Watch(ctx, func() {
 			if eng := s.engine(); eng != nil {
-				eng.NetworkChanged()
+				eng.NetworkChangedTo(netwatch.Signature())
 			}
 		})
 	}
@@ -277,9 +283,16 @@ func (s *Session) connectLoop(ctx context.Context, o Options, opts transport.Opt
 		}
 		backoff = min(backoff*2, 30*time.Second)
 	}
+	var upgradeErr error
 	s.engine().Keep(ctx, client.Hooks{
 		OnConnecting: func() { s.setLink(ipc.StateConnecting, s.lastError()) },
 		OnFail: func(err error, retryIn time.Duration) {
+			if errors.Is(err, client.ErrUpgradeRequired) {
+				upgradeErr = err
+				s.mu.Lock()
+				s.upg = s.eng.Upgrade()
+				s.mu.Unlock()
+			}
 			s.log.Warn("connect failed", "err", err, "retry_in", retryIn)
 			s.setLink(ipc.StateFailed, err.Error())
 			s.note(diag.Event{Code: diag.CodeConnectFail, Detail: "retry"})
@@ -306,7 +319,7 @@ func (s *Session) connectLoop(ctx context.Context, o Options, opts transport.Opt
 			s.setLink(ipc.StateSwitching, "")
 		},
 	})
-	return nil
+	return upgradeErr // ends the session: reconnecting cannot help until the app is updated
 }
 
 func (s *Session) resetExit() {
@@ -511,6 +524,10 @@ func (s *Session) Snapshot() ipc.Status {
 	s.mu.Lock()
 	running, link, lastEr, full, ks, eng := s.run != nil, s.link, s.lastEr, s.full, s.ks, s.eng
 	exitIP, exitDone := s.exitIP, s.exitProbeDone
+	if eng != nil {
+		s.upg = eng.Upgrade()
+	}
+	upg := s.upg
 	s.mu.Unlock()
 	st := ipc.Status{At: time.Now(), Running: running, Error: lastEr, FullTunnel: full, KillSwitch: ks}
 	tunUp := s.tunUp.Load()
@@ -549,6 +566,9 @@ func (s *Session) Snapshot() ipc.Status {
 		}
 	}
 	st.ExitIP = exitIP
+	st.UpdateRequired = upg.Verdict == discovery.UpdateRequired
+	st.UpdateAvailable = upg.Verdict == discovery.UpdateAvailable
+	st.UpdateURL, st.LatestVersion = upg.URL, upg.Latest
 	return st
 }
 
@@ -608,7 +628,7 @@ func healthServers(eng *client.Engine) []ipc.Server {
 	for _, h := range eng.Health() {
 		sv := ipc.Server{
 			ID: h.ID, Name: serverName(h.Endpoint), Carrier: string(h.Endpoint.Kind),
-			Active: h.Active, LatencyMS: int(h.Latency.Milliseconds()), Error: h.Err,
+			Active: h.Active, LatencyMS: int(h.Latency.Milliseconds()), Error: h.Err, Full: h.Full,
 		}
 		if h.Endpoint.Params != nil {
 			sv.Country = h.Endpoint.Params["cc"]

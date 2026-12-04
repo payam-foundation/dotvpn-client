@@ -103,7 +103,7 @@ func serve(ctx context.Context, c *config.Config, path string, log *slog.Logger)
 	sess := daemon.New(log)
 	ev, cancel := sess.Subscribe()
 	defer cancel()
-	if err := sess.Start(daemon.Options{Config: c, Dir: filepath.Dir(path)}); err != nil {
+	if err := sess.Start(daemon.Options{Config: c, Dir: filepath.Dir(path), Version: version}); err != nil {
 		return err
 	}
 	go announce(ev, useColor(os.Stdout, os.Getenv("NO_COLOR")))

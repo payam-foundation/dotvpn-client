@@ -25,7 +25,7 @@ import (
 
 // SchemaCurrent is the config migration watermark. Bump when changing defaults
 // that must rewrite existing files once.
-const SchemaCurrent = 4
+const SchemaCurrent = 5
 
 // Config is the client's YAML file.
 type Config struct {
@@ -51,8 +51,9 @@ type Config struct {
 	// Bootstrap is a signed server list embedded at install time.
 	Bootstrap string `yaml:"bootstrap"`
 	// Mirrors are HTTPS fallbacks serving signed server lists.
-	Mirrors  []string `yaml:"mirrors,omitempty"`
-	Fragment bool     `yaml:"fragment"`
+	Mirrors []string `yaml:"mirrors,omitempty"`
+	// Fragment is the legacy top-level flag; Migrate moves it to Tun.Fragment.
+	Fragment bool `yaml:"fragment,omitempty"`
 	// UpstreamProxy ("socks5://host:port" or "http://host:port") carries every
 	// TCP carrier; UDP carriers (h3, dns) are disabled while it is set.
 	UpstreamProxy string `yaml:"upstream_proxy"`
@@ -93,13 +94,25 @@ type TunConfig struct {
 	DNSPreset string `yaml:"dns_preset,omitempty"`
 	// DoH uses DNS-over-HTTPS for bypass/ECH lookups when supported.
 	DoH bool `yaml:"doh,omitempty"`
-	// Shaping pads relay records to fixed size buckets (frame.Quantize). Nil
-	// means on; it only covers the client-to-relay direction.
+	// Shaping pads relay records and, on nodes that advertise it, direct
+	// carrier streams to fixed size buckets. Nil means on.
 	Shaping *bool `yaml:"shaping,omitempty"`
+	// Fragment splits the TLS ClientHello across TCP writes at the server name
+	// (pre-handshake DPI evasion; TCP carriers only).
+	Fragment bool `yaml:"fragment,omitempty"`
 }
 
-// ShapingOn is whether relay records are size-quantized.
+// ShapingOn is whether traffic is padded to size buckets.
 func (t TunConfig) ShapingOn() bool { return t.Shaping == nil || *t.Shaping }
+
+// FragmentMode is the ClientHello split the config asks for: the SNI-aware cut
+// when Fragment is set.
+func (c Config) FragmentMode() transport.FragmentMode {
+	if c.Tun.Fragment || c.Fragment {
+		return transport.FragmentSNI
+	}
+	return transport.FragmentOff
+}
 
 // TunnelOn is whether Connect should bring up the system tunnel.
 func (t TunConfig) TunnelOn() bool {
@@ -145,6 +158,11 @@ func (c *Config) Migrate() bool {
 			c.Tun.DNS = "1.1.1.1:53"
 		}
 		c.Schema = SchemaCurrent
+		changed = true
+	}
+	// Schema 4→5: the top-level fragment flag moved under tun.
+	if c.Fragment {
+		c.Tun.Fragment, c.Fragment = true, false
 		changed = true
 	}
 	// Schema 3→4 (and any empty file): mint a stable seat id once.

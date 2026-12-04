@@ -48,6 +48,7 @@ func Settings(cfgYAML string) (string, error) {
 		"dnsPreset":     preset,
 		"doh":           c.Tun.DoH,
 		"shaping":       c.Tun.ShapingOn(),
+		"fragment":      c.Tun.Fragment || c.Fragment,
 		"directDomains": nonNil(c.Routing.DirectDomains),
 		"directCidrs":   nonNil(c.Routing.DirectCIDRs),
 	})
@@ -70,6 +71,7 @@ func ApplySettings(cfgYAML, patchJSON string) (string, error) {
 		DNS           *string  `json:"dns"`
 		DoH           *bool    `json:"doh"`
 		Shaping       *bool    `json:"shaping"`
+		Fragment      *bool    `json:"fragment"`
 		DirectDomains []string `json:"directDomains"`
 		DirectCIDRs   []string `json:"directCidrs"`
 	}
@@ -90,6 +92,9 @@ func ApplySettings(cfgYAML, patchJSON string) (string, error) {
 	}
 	if p.Shaping != nil {
 		c.Tun.Shaping = p.Shaping
+	}
+	if p.Fragment != nil {
+		c.Tun.Fragment, c.Fragment = *p.Fragment, false
 	}
 	if p.DNSPreset != nil {
 		c.Tun.DNSPreset = *p.DNSPreset

@@ -105,3 +105,16 @@ func (s *AppService) DiscardReport(id string) {
 func encodeMailto(q url.Values) string {
 	return strings.ReplaceAll(q.Encode(), "+", "%20")
 }
+
+// OpenUpdate opens the release page from the signed client policy. Only https
+// is allowed: the window must not be a way to launch arbitrary schemes.
+func (s *AppService) OpenUpdate(u string) error {
+	p, err := url.Parse(u)
+	if err != nil || p.Scheme != "https" || p.Host == "" {
+		return &helperError{Code: ipc.CodeInternal, Message: "invalid update url"}
+	}
+	if err := s.d.app.Browser.OpenURL(p.String()); err != nil {
+		return &helperError{Code: ipc.CodeInternal, Message: err.Error()}
+	}
+	return nil
+}

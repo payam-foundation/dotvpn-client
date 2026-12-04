@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { api } from "./lib/api";
   import { app, type Tab } from "./lib/app.svelte";
   import { dir, t } from "./lib/i18n";
   import Icon from "./components/Icon.svelte";
@@ -13,6 +14,10 @@
   onMount(() => void app.init());
 
   const lang = $derived(app.lang);
+  let bannerDismissed = $state("");
+  const blocked = $derived(app.ready && !!app.status.updateRequired);
+  const banner = $derived(!blocked && !!app.status.updateAvailable && bannerDismissed !== app.status.latestVersion);
+  const openUpdate = () => app.run(() => api.openUpdate(app.status.updateUrl ?? ""));
   // Until the helper is installed and an invite imported there is nothing to
   // navigate: show the one action that gets the user there.
   const firstRun = $derived(app.ready && (app.helper === false || !app.status.configured) && app.view !== "settings" && app.view !== "invite");
@@ -35,7 +40,15 @@
 {#if app.ready}
   <div class="shell">
     <main>
-      {#if firstRun}
+      {#if blocked}
+        <section class="blocker" aria-labelledby="upd-title">
+          <h1 id="upd-title" class="h2">{t(lang, "update.requiredTitle")}</h1>
+          <p class="small muted">{t(lang, "update.requiredBody")}</p>
+          {#if app.status.updateUrl}
+            <button class="btn primary block tall" onclick={openUpdate}>{t(lang, "update.download")}</button>
+          {/if}
+        </section>
+      {:else if firstRun}
         <Setup />
       {:else if app.view === "home"}
         <Home />
@@ -49,10 +62,17 @@
         <Settings />
       {/if}
     </main>
+    {#if banner}
+      <p class="toast small" role="status">
+        {t(lang, "update.available")}
+        {#if app.status.updateUrl}<button class="link" onclick={openUpdate}>{t(lang, "update.download")}</button>{/if}
+        <button class="link" onclick={() => (bannerDismissed = app.status.latestVersion ?? "")}>{t(lang, "update.dismiss")}</button>
+      </p>
+    {/if}
     {#if app.pendingApply}
       <p class="toast small" role="status">{t(lang, "settings.applyNext")}</p>
     {/if}
-    {#if !firstRun}
+    {#if !firstRun && !blocked}
       <nav aria-label="Dot VPN">
         {#each tabs as tab}
           <button class="tab" aria-current={app.view === tab.id ? "page" : undefined} onclick={() => { app.error = null; app.notice = ""; app.view = tab.id; }}>
@@ -69,6 +89,12 @@
   .shell { height: 100%; display: flex; flex-direction: column; max-width: 680px; margin: 0 auto; }
   main { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; user-select: none; }
   main > :global(section) { flex: 1; }
+  .blocker {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: var(--dot-space-4); padding: var(--dot-space-5) var(--dot-space-4); text-align: center;
+  }
+  .blocker > :global(.btn) { max-width: 320px; }
+  .link { background: none; border: 0; padding: 0 var(--dot-space-2); color: var(--dot-fg); text-decoration: underline; }
   .toast {
     margin: 0 var(--dot-space-4) var(--dot-space-3); padding: var(--dot-space-3) var(--dot-space-4);
     background: var(--dot-surface-2); border: 1px solid var(--dot-border); border-radius: var(--dot-radius-md);

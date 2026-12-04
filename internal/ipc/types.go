@@ -65,6 +65,13 @@ type Status struct {
 	// Configured is false until an invite has been imported.
 	Configured bool      `json:"configured"`
 	At         time.Time `json:"at"`
+	// UpdateRequired: the signed policy forbids this version from connecting.
+	// UpdateAvailable: a newer release exists (soft notice). UpdateURL is the
+	// download page and LatestVersion the newest release, when known.
+	UpdateRequired  bool   `json:"updateRequired,omitempty"`
+	UpdateAvailable bool   `json:"updateAvailable,omitempty"`
+	UpdateURL       string `json:"updateUrl,omitempty"`
+	LatestVersion   string `json:"latestVersion,omitempty"`
 }
 
 // Server is one rung of the fallback ladder (one carrier endpoint).
@@ -78,6 +85,9 @@ type Server struct {
 	LatencyMS int    `json:"latencyMs,omitempty"`
 	// Error is the last failure of this endpoint, empty after a success.
 	Error string `json:"error,omitempty"`
+	// Full marks a server that is at capacity and refusing new members; the
+	// client tries another and retries this one after its cool-down.
+	Full bool `json:"full,omitempty"`
 	// CooldownMS is how long until a failed endpoint is preferred again.
 	CooldownMS int `json:"cooldownMs,omitempty"`
 }
@@ -144,8 +154,11 @@ type Settings struct {
 	DNSPreset string `json:"dnsPreset,omitempty"`
 	// DoH uses DNS-over-HTTPS for bypass/ECH lookups when the preset supports it.
 	DoH bool `json:"doh"`
-	// Shaping pads relay records to fixed size buckets (traffic analysis cover).
+	// Shaping pads relay and direct carrier traffic to fixed size buckets
+	// (traffic analysis cover).
 	Shaping bool `json:"shaping"`
+	// Fragment splits the TLS ClientHello at the server name (DPI evasion).
+	Fragment bool `json:"fragment"`
 	// SystemDNS is the host resolver Dot VPN sees when the preset is system
 	// (first nameserver from resolv.conf / platform equivalent). Read-only.
 	SystemDNS string `json:"systemDns,omitempty"`

@@ -16,6 +16,7 @@ import (
 	"github.com/payam-foundation/dotvpn-client/client"
 	"github.com/payam-foundation/dotvpn-client/internal/config"
 	"github.com/payam-foundation/dotvpn-client/internal/ipc"
+	"github.com/payam-foundation/dotvpn-wire/discovery"
 	"github.com/payam-foundation/dotvpn-wire/transport"
 )
 
@@ -63,7 +64,7 @@ func testOptions() Options {
 	c := &config.Config{Endpoints: []transport.Endpoint{{Kind: transport.KindH2, Addr: "n:443"}}}
 	c.Defaults()
 	c.Listen = "127.0.0.1:0"
-	c.Tun.SetEnabled(false) // unit tests exercise the proxy path only
+	c.Tun.SetEnabled(false)    // unit tests exercise the proxy path only
 	c.Tun.DNSPreset = "custom" // marks intentional proxy-only (not legacy unset)
 	return Options{Config: c, Dir: ""}
 }
@@ -204,4 +205,35 @@ func TestSubscribeDoesNotBlock(t *testing.T) {
 	<-ev
 	cancel()
 	s.changed() // after cancel: no delivery, no panic
+}
+
+func TestSessionStopsAndReportsUpgradeRequired(t *testing.T) {
+	s := New(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s.build = func(_ context.Context, _ Options, _ transport.Options, _ *http.Client) (*client.Engine, error) {
+		e := client.NewEngine(client.EngineConfig{
+			Endpoints: []transport.Endpoint{{Kind: transport.KindH2, Name: "node", Addr: "n:443"}},
+			Dialers:   map[transport.Kind]transport.Dialer{transport.KindH2: dialerFunc(func() (transport.Session, error) { return nil, errors.New("unreachable") })},
+			Token:     func() string { return "t" },
+			Platform:  "linux", Version: "0.1.0",
+		})
+		e.SetPolicy(&discovery.ClientPolicy{Min: "1.0.0", Latest: "1.2.0", URLs: map[string]string{"": "https://x.test/dl"}})
+		return e, nil
+	}
+	if err := s.Start(testOptions()); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- s.Wait() }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, client.ErrUpgradeRequired) {
+			t.Fatalf("Wait = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("session kept retrying")
+	}
+	st := s.Snapshot()
+	if !st.UpdateRequired || st.UpdateURL != "https://x.test/dl" || st.LatestVersion != "1.2.0" || st.State != ipc.StateFailed {
+		t.Fatalf("status = %+v", st)
+	}
 }

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/payam-foundation/dotvpn-wire/transport"
 )
 
 func TestTunnelOnAndMigrate(t *testing.T) {
@@ -125,5 +127,18 @@ func TestShapingDefaultsOn(t *testing.T) {
 	}
 	if (TunConfig{Shaping: &off}).ShapingOn() {
 		t.Fatal("shaping:false must be off")
+	}
+}
+
+func TestMigrateMovesFragmentUnderTun(t *testing.T) {
+	c, err := Parse([]byte("schema: 4\nfragment: true\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Migrate() || !c.Tun.Fragment || c.Fragment {
+		t.Fatalf("fragment not moved: top=%v tun=%v", c.Fragment, c.Tun.Fragment)
+	}
+	if c.FragmentMode() != transport.FragmentSNI {
+		t.Fatalf("mode = %q", c.FragmentMode())
 	}
 }

@@ -97,6 +97,19 @@ func (r *sentryReporter) SetEnabled(on bool) error {
 	return nil
 }
 
+// noPII turns off every automatic data category, matching the old
+// SendDefaultPII=false behavior.
+func noPII() *sentry.DataCollection {
+	off := &sentry.KeyValueCollectionBehavior{Mode: sentry.CollectionOff}
+	return &sentry.DataCollection{
+		UserInfo:    sentry.Set(false),
+		Cookies:     off,
+		HTTPHeaders: &sentry.HeaderCollectionConfig{Request: off, Response: off},
+		HTTPBodies:  []sentry.BodyType{},
+		QueryParams: off,
+	}
+}
+
 func (r *sentryReporter) enableLocked() error {
 	if r.opts.DSN == "" {
 		return errNoDSN
@@ -105,7 +118,7 @@ func (r *sentryReporter) enableLocked() error {
 		Dsn:              r.opts.DSN,
 		Release:          r.opts.Release,
 		Environment:      r.opts.Environment,
-		SendDefaultPII:   false,
+		DataCollection:   noPII(),
 		TracesSampleRate: 0,
 		BeforeSend:       beforeSend,
 	})

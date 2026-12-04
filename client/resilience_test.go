@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/payam-foundation/dotvpn-wire/transport"
+	wireprobe "github.com/payam-foundation/dotvpn-wire/transport/probe"
 	"github.com/payam-foundation/dotvpn-wire/transport/reverse"
 )
 
@@ -51,7 +52,7 @@ func TestVerifyDataPlane(t *testing.T) {
 		{"captive portal 200", httpSession{"200 OK"}, false},
 		{"stream closes silently", deadSession{}, false},
 	} {
-		_, err := verifyDataPlane(ctx, tc.s, DefaultProbeTarget)
+		_, err := wireprobe.VerifyDataPlane(ctx, tc.s, DefaultProbeTarget)
 		if (err == nil) != tc.ok {
 			t.Errorf("%s: err = %v, want ok=%v", tc.name, err, tc.ok)
 		}

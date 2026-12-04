@@ -2,8 +2,11 @@ package client
 
 import (
 	"context"
+	"errors"
 	"math/rand/v2"
 	"time"
+
+	"github.com/payam-foundation/dotvpn-wire/transport"
 )
 
 // Hooks observe Keep. Every field is optional; they run on Keep's goroutine
@@ -23,6 +26,8 @@ type Hooks struct {
 const (
 	minBackoff = time.Second
 	maxBackoff = 30 * time.Second
+	// refreshBudget bounds the list re-fetch before a reconnect.
+	refreshBudget = 5 * time.Second
 )
 
 // Keep holds the engine connected until ctx ends: it connects, retries with a
@@ -35,11 +40,18 @@ func (e *Engine) Keep(ctx context.Context, h Hooks) {
 		}
 	}
 	backoff := minBackoff
+	stale := false // the list may predate a long session or a full answer
 	for ctx.Err() == nil {
 		select { // a wake raised before this attempt is already served by it
 		case <-e.wake:
 		default:
 		}
+		if stale && e.cfg.Refresh != nil {
+			rctx, cancel := context.WithTimeout(ctx, refreshBudget)
+			e.cfg.Refresh(rctx)
+			cancel()
+		}
+		stale = false
 		call(h.OnConnecting)
 		gen := e.generation()
 		if err := e.Connect(ctx); err != nil {
@@ -50,6 +62,13 @@ func (e *Engine) Keep(ctx context.Context, h Hooks) {
 				backoff = minBackoff
 				continue
 			}
+			if errors.Is(err, ErrUpgradeRequired) { // retrying cannot help; the app must be updated
+				if h.OnFail != nil {
+					h.OnFail(err, 0)
+				}
+				return
+			}
+			stale = errors.Is(err, transport.ErrFull)
 			if h.OnFail != nil {
 				h.OnFail(err, backoff)
 			}
@@ -88,6 +107,7 @@ func (e *Engine) Keep(ctx context.Context, h Hooks) {
 		}
 		tick.Stop()
 		stopWarm()
+		stale = true
 		call(h.OnDrop)
 	}
 }

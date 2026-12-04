@@ -30,6 +30,7 @@ import (
 	"github.com/payam-foundation/dotvpn-client/internal/report"
 	"github.com/payam-foundation/dotvpn-client/internal/router"
 	inttun "github.com/payam-foundation/dotvpn-client/internal/tun"
+	"github.com/payam-foundation/dotvpn-wire/discovery"
 	"github.com/payam-foundation/dotvpn-wire/invite"
 	"github.com/payam-foundation/dotvpn-wire/transport"
 	"github.com/payam-foundation/dotvpn-wire/transport/reverse"
@@ -102,7 +103,7 @@ func Endpoints(cfg string) (string, error) {
 }
 
 // ProbeServers dials each ladder rung once (non-recurring) and returns JSON
-// [{"id","name","carrier","country","latencyMs","error"}]. p must protect sockets when a
+// [{"id","name","carrier","country","latencyMs","error","full","cooldownMs"}]. p must protect sockets when a
 // tunnel is up; a no-op protector is fine while the VPN is off.
 func ProbeServers(cfgYAML, dataDir string, p Protector) (string, error) {
 	if p == nil {
@@ -138,7 +139,7 @@ func ProbeServers(cfgYAML, dataDir string, p Protector) (string, error) {
 		TLSHandshakeTimeout: 10 * time.Second,
 	}}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	tmp, err := app.NewEngine(ctx, app.Params{Config: c, Dir: dataDir, Opts: opts, HTTP: ctl, Log: log})
+	tmp, err := app.NewEngine(ctx, app.Params{Config: c, Dir: dataDir, Opts: opts, HTTP: ctl, Platform: "android", Version: appVersion, Log: log})
 	if err != nil {
 		return "", err
 	}
@@ -149,12 +150,14 @@ func ProbeServers(cfgYAML, dataDir string, p Protector) (string, error) {
 
 func marshalProbeHealth(hs []client.Health) (string, error) {
 	type row struct {
-		ID        string `json:"id"`
-		Name      string `json:"name"`
-		Carrier   string `json:"carrier"`
-		Country   string `json:"country,omitempty"`
-		LatencyMS int    `json:"latencyMs"`
-		Error     string `json:"error"`
+		ID         string `json:"id"`
+		Name       string `json:"name"`
+		Carrier    string `json:"carrier"`
+		Country    string `json:"country,omitempty"`
+		LatencyMS  int    `json:"latencyMs"`
+		Error      string `json:"error"`
+		Full       bool   `json:"full,omitempty"`
+		CooldownMS int    `json:"cooldownMs,omitempty"`
 	}
 	out := make([]row, 0, len(hs))
 	for _, x := range hs {
@@ -162,10 +165,14 @@ func marshalProbeHealth(hs []client.Health) (string, error) {
 		if name == "" {
 			name = string(x.Endpoint.Kind)
 		}
-		out = append(out, row{
+		r := row{
 			ID: x.ID, Name: name, Carrier: string(x.Endpoint.Kind), Country: x.Endpoint.Params["cc"],
-			LatencyMS: int(x.Latency.Milliseconds()), Error: x.Err,
-		})
+			LatencyMS: int(x.Latency.Milliseconds()), Error: x.Err, Full: x.Full,
+		}
+		if !x.Cooldown.IsZero() {
+			r.CooldownMS = int(time.Until(x.Cooldown).Milliseconds())
+		}
+		out = append(out, r)
 	}
 	b, err := json.Marshal(out)
 	return string(b), err
@@ -181,6 +188,9 @@ var (
 	mu     sync.Mutex
 	cur    *session
 	status = "off"
+	// lastUpgrade keeps the policy verdict after the session ends, so the
+	// blocker stays up once the tunnel is down.
+	lastUpgrade client.Upgrade
 )
 
 // newDevice wraps the VpnService descriptor; tests replace it.
@@ -236,7 +246,7 @@ func start(cfg, dataDir string, dev tun.Device, p Protector) error {
 		TLSHandshakeTimeout: 10 * time.Second,
 	}}
 	ctx, cancel := context.WithCancel(context.Background())
-	eng, err := app.NewEngine(ctx, app.Params{Config: c, Dir: dataDir, Opts: opts, HTTP: ctl, Log: log})
+	eng, err := app.NewEngine(ctx, app.Params{Config: c, Dir: dataDir, Opts: opts, HTTP: ctl, Platform: "android", Version: appVersion, Log: log})
 	if err != nil {
 		cancel()
 		return err
@@ -252,7 +262,7 @@ func start(cfg, dataDir string, dev tun.Device, p Protector) error {
 		return err
 	}
 	s := &session{cancel: cancel, done: make(chan struct{}), eng: eng}
-	cur, status = s, "connecting"
+	cur, status, lastUpgrade = s, "connecting", client.Upgrade{}
 	go func() {
 		defer close(s.done)
 		err := inttun.Run(ctx, inttun.Config{
@@ -272,7 +282,17 @@ func start(cfg, dataDir string, dev tun.Device, p Protector) error {
 		mu.Unlock()
 	}()
 	go eng.Keep(ctx, client.Hooks{
-		OnFail: func(error, time.Duration) {
+		OnFail: func(err error, _ time.Duration) {
+			if errors.Is(err, client.ErrUpgradeRequired) {
+				// Reconnecting cannot help: remember the verdict for Update
+				// and take the tunnel down so the shell can show the blocker.
+				mu.Lock()
+				lastUpgrade = eng.Upgrade()
+				mu.Unlock()
+				mobileRing.Note(diag.Event{Code: diag.CodeConnectFail, Detail: "upgrade"})
+				cancel()
+				return
+			}
 			mobileRing.Note(diag.Event{Code: diag.CodeConnectFail, Detail: "retry"})
 		},
 		OnUp: func(i client.Info) {
@@ -311,12 +331,17 @@ func Stop() {
 // to cellular, a new Wi-Fi). It reconnects within about a second instead of
 // waiting for the dead session to be noticed. Call it from the platform's
 // network callback; it is a no-op while off.
-func NetworkChanged() {
+func NetworkChanged() { NetworkChangedTo("") }
+
+// NetworkChangedTo is NetworkChanged with an opaque id of the new network (for
+// example the Android network handle). The engine remembers which carrier won
+// on each id and tries it first when that network returns.
+func NetworkChangedTo(id string) {
 	mu.Lock()
 	s := cur
 	mu.Unlock()
 	if s != nil {
-		s.eng.NetworkChanged()
+		s.eng.NetworkChangedTo(id)
 	}
 }
 
@@ -335,6 +360,29 @@ func Status() string {
 		}
 	}
 	return status
+}
+
+// Update returns the client version verdict as JSON:
+//
+//	{"required":bool,"available":bool,"url":"...","latest":"..."}
+//
+// required means connecting is refused until the app is updated; available is
+// a soft notice. url is where to get the update, empty when the policy has none.
+func Update() string {
+	mu.Lock()
+	u := lastUpgrade
+	if cur != nil {
+		u = cur.eng.Upgrade()
+		lastUpgrade = u
+	}
+	mu.Unlock()
+	b, _ := json.Marshal(map[string]any{
+		"required":  u.Verdict == discovery.UpdateRequired,
+		"available": u.Verdict == discovery.UpdateAvailable,
+		"url":       u.URL,
+		"latest":    u.Latest,
+	})
+	return string(b)
 }
 
 func formatConnected(info client.Info) string {

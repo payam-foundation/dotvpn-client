@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"time"
 
 	"github.com/payam-foundation/dotvpn-wire/transport"
@@ -35,6 +36,8 @@ type Health struct {
 	Latency time.Duration
 	// Err is the last failure, empty after a success.
 	Err string
+	// Full marks a last failure that was the node refusing new members.
+	Full bool
 	// Cooldown is when a failed endpoint becomes preferred again; zero if it
 	// is not cooling down.
 	Cooldown time.Time
@@ -43,6 +46,7 @@ type Health struct {
 type epHealth struct {
 	latency time.Duration
 	err     string
+	full    bool
 	at      time.Time
 	gen     uint64 // netGen the reading was taken under
 }
@@ -81,7 +85,7 @@ func (e *Engine) Health() []Health {
 	out := make([]Health, 0, len(order))
 	for _, ep := range order {
 		k := key(ep)
-		h := Health{ID: EndpointID(ep), Endpoint: ep, Active: live && k == key(e.cur), Latency: e.health[k].latency, Err: e.health[k].err}
+		h := Health{ID: EndpointID(ep), Endpoint: ep, Active: live && k == key(e.cur), Latency: e.health[k].latency, Err: e.health[k].err, Full: e.health[k].full}
 		if until := e.cooldown[k]; now.Before(until) {
 			h.Cooldown = until
 		}
@@ -94,7 +98,7 @@ func (e *Engine) Health() []Health {
 func (e *Engine) record(ep transport.Endpoint, d time.Duration, err error, gen uint64) {
 	h := epHealth{latency: d, at: time.Now(), gen: gen}
 	if err != nil {
-		h = epHealth{err: err.Error(), at: h.at, gen: gen}
+		h = epHealth{err: err.Error(), full: errors.Is(err, transport.ErrFull), at: h.at, gen: gen}
 	}
 	e.mu.Lock()
 	e.health[key(ep)] = h
@@ -106,7 +110,8 @@ func (e *Engine) record(ep transport.Endpoint, d time.Duration, err error, gen u
 func (e *Engine) ProbeAll(ctx context.Context) {
 	eps := e.expand(ctx, false)
 	gen := e.generation()
-	e.recordProbe(eps, Probe(ctx, eps, e.cfg.Dialers, e.cfg.Token, e.cfg.ProbeTarget, 4), gen)
+	ranked, errs := probe(ctx, eps, e.cfg.Dialers, e.cfg.Token, e.cfg.ProbeTarget, 4)
+	e.recordProbe(eps, ranked, errs, gen)
 }
 
 // Warm times the next-best rungs with handshake-only dials so a failover on
@@ -137,25 +142,30 @@ func (e *Engine) Warm(ctx context.Context) {
 	if len(eps) == 0 {
 		return
 	}
-	ranked := Probe(ctx, eps, e.cfg.Dialers, e.cfg.Token, "", warmConc)
+	ranked, errs := probe(ctx, eps, e.cfg.Dialers, e.cfg.Token, "", warmConc)
 	if ctx.Err() != nil { // cut short: the misses are not failures
 		return
 	}
-	e.recordProbe(eps, ranked, gen)
+	e.recordProbe(eps, ranked, errs, gen)
 }
 
 // recordProbe stores a probe round: ranked rungs get their latency, the rest
-// are marked failed.
-func (e *Engine) recordProbe(eps []transport.Endpoint, ranked []Ranked, gen uint64) {
+// are marked failed with the error the probe saw.
+func (e *Engine) recordProbe(eps []transport.Endpoint, ranked []Ranked, errs map[string]error, gen uint64) {
 	ok := map[string]bool{}
 	for _, r := range ranked {
 		e.record(r.Endpoint, r.Total(), nil, gen)
 		ok[key(r.Endpoint)] = true
 	}
 	for _, ep := range eps {
-		if !ok[key(ep)] {
-			e.record(ep, 0, errProbeFailed, gen)
+		if ok[key(ep)] {
+			continue
 		}
+		err := errs[key(ep)]
+		if !errors.Is(err, transport.ErrFull) {
+			err = errProbeFailed
+		}
+		e.record(ep, 0, err, gen)
 	}
 }
 
