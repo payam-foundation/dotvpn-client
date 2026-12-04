@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/payam-foundation/dotvpn-client/compare/v0.6.0...v0.7.0) (2026-12-04)
+
+
+### Features
+
+* **client:** enforce signed version policy and fail over from full servers ([#47](https://github.com/payam-foundation/dotvpn-client/issues/47)) ([e15b7cf](https://github.com/payam-foundation/dotvpn-client/commit/e15b7cf39322125e2b9d4d2231e42a01038dc8d4))
+
 ## [0.6.0](https://github.com/payam-foundation/dotvpn-client/compare/v0.5.0...v0.6.0) (2026-11-15)
 
 
