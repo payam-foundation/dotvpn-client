@@ -179,6 +179,16 @@ func TestFormatConnected(t *testing.T) {
 	if got != "connected reverse|Quiet|community|r1|1700000000000|42" {
 		t.Fatalf("relay = %q", got)
 	}
+	got = formatConnected(client.Info{
+		Connected: true,
+		Endpoint: transport.Endpoint{
+			Kind: transport.KindH2, Name: "Fast",
+			Params: map[string]string{"mode": "l4", "tier": "system", "relay_id": "r2"},
+		},
+	})
+	if got != "connected h2|Fast|system|r2|0|0" {
+		t.Fatalf("l4 relay = %q", got)
+	}
 }
 
 func TestParseRelayID(t *testing.T) {

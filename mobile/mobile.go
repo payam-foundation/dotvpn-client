@@ -389,16 +389,14 @@ func formatConnected(info client.Info) string {
 	ep := info.Endpoint
 	kind := string(ep.Kind)
 	via, tier, rid := "", "", ""
-	switch ep.Kind {
-	case reverse.KindReverse, reverse.KindDNS:
+	// An l4 relay is dialled as a plain h2 endpoint; its mode param still marks the relay hop.
+	if ep.Kind == reverse.KindReverse || ep.Kind == reverse.KindDNS || ep.Params["mode"] == "l4" {
 		via = ep.Name
 		if via == "" {
 			via = kind
 		}
-		if ep.Params != nil {
-			tier = ep.Params["tier"]
-			rid = ep.Params["relay_id"]
-		}
+		tier = ep.Params["tier"]
+		rid = ep.Params["relay_id"]
 	}
 	var since int64
 	if !info.Since.IsZero() {
