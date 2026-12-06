@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/payam-foundation/dotvpn-client/compare/v0.7.0...v0.7.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **client:** report an l4 relay as the via-relay hop ([#51](https://github.com/payam-foundation/dotvpn-client/issues/51)) ([9fd537f](https://github.com/payam-foundation/dotvpn-client/commit/9fd537f61ea9e8648c3adb93401ab48ab178e8cf))
+
 ## [0.7.0](https://github.com/payam-foundation/dotvpn-client/compare/v0.6.0...v0.7.0) (2026-12-04)
 
 
