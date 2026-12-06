@@ -555,13 +555,11 @@ func (s *Session) Snapshot() ipc.Status {
 			if i.Endpoint.Params != nil {
 				st.Country = i.Endpoint.Params["cc"]
 			}
-			switch i.Endpoint.Kind {
-			case "reverse", "dns":
+			// An l4 relay is dialled as a plain h2 endpoint; its mode param still marks the relay hop.
+			if k := i.Endpoint.Kind; k == "reverse" || k == "dns" || i.Endpoint.Params["mode"] == "l4" {
 				st.ViaRelay = serverName(i.Endpoint)
-				if i.Endpoint.Params != nil {
-					st.ViaRelayTier = i.Endpoint.Params["tier"]
-					st.ViaRelayID = i.Endpoint.Params["relay_id"]
-				}
+				st.ViaRelayTier = i.Endpoint.Params["tier"]
+				st.ViaRelayID = i.Endpoint.Params["relay_id"]
 			}
 		}
 	}
