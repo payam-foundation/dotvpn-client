@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.0](https://github.com/payam-foundation/dotvpn-client/compare/v0.7.1...v0.8.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* attach the tun only once the tunnel is connected ([#53](https://github.com/payam-foundation/dotvpn-client/issues/53))
+
+### Bug Fixes
+
+* attach the tun only once the tunnel is connected ([#53](https://github.com/payam-foundation/dotvpn-client/issues/53)) ([b6b47f5](https://github.com/payam-foundation/dotvpn-client/commit/b6b47f5df68310c70007da7fb15918bd0892129c))
+
 ## [0.7.1](https://github.com/payam-foundation/dotvpn-client/compare/v0.7.0...v0.7.1) (2026-12-06)
 
 
