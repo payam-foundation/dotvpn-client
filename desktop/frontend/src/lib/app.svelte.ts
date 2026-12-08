@@ -224,7 +224,13 @@ class App {
     this.status = s;
     this.helper = true;
     if (!s.running || s.state === "connecting") this.pendingApply = false;
-    if (prev !== s.state) void api.servers().then((v) => (this.servers = v)).catch(() => {});
+    if (prev !== s.state) {
+      void api.servers().then((v) => (this.servers = v)).catch(() => {});
+      // Connect may bump the local proxy port when 1080 is busy — refresh settings.
+      if (s.state === "connected" || (prev === "connecting" && s.state === "failed")) {
+        void api.settings().then((v) => (this.settings = v)).catch(() => {});
+      }
+    }
     if (s.state !== "failed" && prev === "failed") this.error = null;
   }
 
@@ -261,8 +267,11 @@ class App {
     if (next.killSwitch) next.fullTunnel = true;
     if (patch.fullTunnel === false) next.killSwitch = false;
     const changed = (Object.keys(patch) as (keyof Settings)[]).some((k) => connectionKeys.has(k) && JSON.stringify(patch[k]) !== JSON.stringify(this.settings[k]));
+    // Apply locally only after the helper accepts the patch — otherwise a rejected
+    // listen port (or similar) poisons later SetSettings calls.
+    if (!(await this.run(() => api.setSettings(next)))) return;
     this.settings = next;
-    if (await this.run(() => api.setSettings(next)) && changed && this.status.running) this.pendingApply = true;
+    if (changed && this.status.running) this.pendingApply = true;
   }
 
   async savePrefs(patch: Partial<Prefs>): Promise<void> {

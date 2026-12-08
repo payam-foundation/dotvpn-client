@@ -45,9 +45,11 @@
     place-items: center;
     width: 148px; height: 148px; border-radius: 50%;
     flex: none;
-    border: 1.5px solid var(--dot-fg);
-    background: var(--dot-fg);
-    color: var(--dot-bg);
+    border: 1.5px solid var(--dot-border);
+    background:
+      radial-gradient(120% 80% at 30% 20%, color-mix(in srgb, var(--dot-fg) 6%, transparent), transparent 55%),
+      var(--dot-surface);
+    color: var(--dot-fg);
     font: var(--dot-text-h3);
     letter-spacing: var(--dot-tracking-h3);
     cursor: pointer;
@@ -57,14 +59,14 @@
       color var(--dot-dur-base) var(--dot-ease),
       transform var(--dot-dur-fast) var(--dot-ease),
       box-shadow var(--dot-dur-base) var(--dot-ease);
-    box-shadow: 0 12px 32px color-mix(in srgb, var(--dot-fg) 18%, transparent);
   }
-  .orb:hover { filter: brightness(1.06); }
+  .orb:hover { background: var(--dot-surface-2); }
   .orb:active { transform: scale(0.98); }
   .orb.on {
     background: var(--dot-fg);
     border-color: var(--dot-fg);
     color: var(--dot-bg);
+    box-shadow: 0 12px 32px color-mix(in srgb, var(--dot-fg) 18%, transparent);
   }
   .orb.busy {
     background: var(--dot-surface-2);

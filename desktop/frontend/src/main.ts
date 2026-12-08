@@ -14,6 +14,11 @@ window.addEventListener(
   },
   true,
 );
-window.addEventListener("contextmenu", (e) => e.preventDefault());
+// Block the page context menu, but keep Cut/Copy/Paste on fields (needed on Windows).
+window.addEventListener("contextmenu", (e) => {
+  const el = e.target;
+  if (el instanceof Element && el.closest("input, textarea, [contenteditable='true']")) return;
+  e.preventDefault();
+});
 
 mount(App, { target: document.getElementById("app")! });

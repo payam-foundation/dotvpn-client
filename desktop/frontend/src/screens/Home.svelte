@@ -110,8 +110,10 @@
   async function openPicker() {
     app.pickerOpen = true;
     if (!controlOk || probing) return;
+    // Probe once until we have latencies; an empty list after a successful probe
+    // must not re-hit the helper on every open.
     const needProbe = !probedOnce && !liveServers.some((s) => (s.latencyMs ?? 0) > 0);
-    if (!needProbe && liveServers.length > 0) return;
+    if (!needProbe) return;
     probing = true;
     try {
       app.servers = await api.probeServers();

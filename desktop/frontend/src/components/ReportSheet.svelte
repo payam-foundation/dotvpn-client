@@ -46,7 +46,8 @@
   }
 
   function close() {
-    if (built) void api.discardReport(built.id);
+    // When mail/reveal failed, leave the sealed file for the user to attach.
+    if (built && !sendFailed) void api.discardReport(built.id);
     built = null;
     note = "";
     sendFailed = false;
@@ -64,6 +65,7 @@
     <div class="panel card">
       <header class="sheet-head">
         <h2 class="title">{t(lang, "report.title")}</h2>
+        <button class="btn quiet close" type="button" onclick={close}>{t(lang, "report.close")}</button>
       </header>
       <div class="body">
         <p class="caption muted">{t(lang, "report.hint")}</p>
@@ -123,12 +125,13 @@
     to { transform: none; opacity: 1; }
   }
   .sheet-head {
-    display: flex; align-items: center;
+    display: flex; align-items: center; justify-content: space-between; gap: var(--dot-space-3);
     padding: var(--dot-space-3) var(--dot-space-4);
     border-bottom: 1px solid var(--dot-border);
     position: sticky; top: 0; background: var(--dot-surface); z-index: 1;
   }
   .title { margin: 0; font: 600 15px / 20px var(--dot-font-sans); letter-spacing: -0.01em; }
+  .close { height: 36px; min-height: 36px; padding: 0 var(--dot-space-3); }
   .body { display: flex; flex-direction: column; gap: var(--dot-space-3); padding: var(--dot-space-4); }
   .pick, .add { display: flex; flex-direction: column; gap: var(--dot-space-2); }
   .row-input { display: flex; gap: var(--dot-space-2); align-items: stretch; }
