@@ -41,6 +41,8 @@ const (
 	CodeVersion       = "version"
 	// CodeAuth: control rejected the saved account key (deleted/revoked invite).
 	CodeAuth     = "auth"
+	// CodePortBusy: the local proxy listen port is already taken.
+	CodePortBusy = "port_busy"
 	CodeInternal = "internal"
 )
 

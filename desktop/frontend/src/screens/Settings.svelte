@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { api } from "../lib/api";
   import { app, type SettingsPage } from "../lib/app.svelte";
   import { t } from "../lib/i18n";
-  import { parseEntries } from "../lib/validate";
-  import type { Lang, ReportView, Theme } from "../lib/types";
+  import { isDNS, parseEntries } from "../lib/validate";
+  import type { Lang, Theme } from "../lib/types";
   import Icon from "../components/Icon.svelte";
+  import ListRow from "../components/ListRow.svelte";
+  import MenuSelect from "../components/MenuSelect.svelte";
   import Problem from "../components/Problem.svelte";
   import Segmented from "../components/Segmented.svelte";
   import Toggle from "../components/Toggle.svelte";
@@ -13,9 +14,12 @@
   const s = $derived(app.settings);
   const page = $derived(app.settingsPage);
   let dns = $state("");
+  let dnsErr = $state("");
   let routeDraft = $state("");
   let routeErr = $state("");
   let flash = $state("");
+  let proxyPort = $state("1080");
+  let proxyErr = $state("");
 
   const carriers = ["h3", "h2", "cdnws", "webtunnel", "snowflake"] as const;
 
@@ -25,74 +29,63 @@
     quad9: "9.9.9.9",
   };
 
+  const proxyAddr = $derived(`127.0.0.1:${proxyPort || "1080"}`);
+
   $effect(() => {
     dns = app.settings.dns;
   });
 
-  let win = $state(60);
-  let note = $state("");
-  let preview = $state("");
-  let showPreview = $state(false);
-  let built = $state<ReportView | null>(null);
-
-  async function viewContents() {
-    if (showPreview) {
-      showPreview = false;
-      return;
-    }
-    const out: { v?: ReportView } = {};
-    if (!(await app.run(async () => void (out.v = await api.buildReport(win, note, true))))) return;
-    preview = out.v?.preview ?? "";
-    showPreview = true;
-  }
-
-  async function createReport() {
-    const out: { v?: ReportView } = {};
-    if (!(await app.run(async () => void (out.v = await api.buildReport(win, note, false))))) return;
-    built = out.v ?? null;
-    if (built) await app.run(() => api.revealReport(built!.id));
-  }
+  $effect(() => {
+    const listen = app.settings.listen || "127.0.0.1:1080";
+    const parts = listen.split(":");
+    proxyPort = parts[parts.length - 1] || "1080";
+  });
 
   async function copy(text: string) {
     try {
       await navigator.clipboard.writeText(text);
       flash = "report.copied";
     } catch {
-      /* clipboard denied; nothing else to do */
+      /* clipboard denied */
     }
   }
 
-  function closeReport() {
-    if (built) void api.discardReport(built.id);
-    built = null;
-    preview = "";
-    note = "";
-    showPreview = false;
-    app.reportOpen = false;
-  }
-
   async function setPreset(preset: string) {
+    dnsErr = "";
     const patch: Parameters<typeof app.saveSettings>[0] = { dnsPreset: preset };
     if (preset === "custom") patch.dns = dns || s.dns;
     await app.saveSettings(patch);
   }
 
+  async function saveDns() {
+    const v = dns.trim();
+    if (!isDNS(v)) {
+      dnsErr = "settings.dnsInvalid";
+      return;
+    }
+    dnsErr = "";
+    dns = v;
+    await app.saveSettings({ dns: v, dnsPreset: "custom" });
+  }
+
+  function effectiveCarriers(): string[] {
+    const c = s.carriers ?? [];
+    return c.length === 0 ? [...carriers] : carriers.filter((k) => c.includes(k));
+  }
+
   function toggleCarrier(kind: string) {
-    const cur = new Set(s.carriers ?? []);
-    if (cur.size === 0) {
-      for (const k of carriers) if (k !== kind) cur.add(k);
-    } else if (cur.has(kind)) {
+    const cur = new Set(effectiveCarriers());
+    if (cur.has(kind)) {
+      if (cur.size <= 1) return;
       cur.delete(kind);
     } else {
       cur.add(kind);
     }
-    const next = [...cur];
-    void app.saveSettings({ carriers: next.length === carriers.length ? [] : next });
+    void app.saveSettings({ carriers: carriers.filter((k) => cur.has(k)) });
   }
 
   function carrierOn(kind: string): boolean {
-    const c = s.carriers ?? [];
-    return c.length === 0 || c.includes(kind);
+    return effectiveCarriers().includes(kind);
   }
 
   async function addRoute() {
@@ -120,6 +113,24 @@
     }
   }
 
+  async function saveProxyPort() {
+    proxyErr = "";
+    const n = Number(proxyPort);
+    if (!Number.isInteger(n) || n < 1 || n > 65535) {
+      proxyErr = "settings.proxyPortInvalid";
+      return;
+    }
+    const listen = `127.0.0.1:${n}`;
+    const prev = app.error;
+    await app.saveSettings({ listen });
+    if (app.error?.code === "port_busy") {
+      proxyErr = "settings.proxyPortBusy";
+      app.error = prev;
+      const cur = (s.listen || "127.0.0.1:1080").split(":").pop() || "1080";
+      proxyPort = cur;
+    }
+  }
+
   function presetLabel(p: string): string {
     const name = t(lang, `dns.${p}`);
     if (p === "system") {
@@ -143,8 +154,14 @@
     { id: "connection", key: "settings.connection" },
     { id: "dns", key: "settings.dnsPage" },
     { id: "bypass", key: "settings.bypass" },
+    { id: "routing", key: "settings.routing" },
   ];
   const presets = ["system", "cloudflare", "google", "quad9", "custom"] as const;
+  const dnsOptions = $derived(presets.map((p) => ({ value: p, label: presetLabel(p) })));
+  const bypassItems = $derived([
+    ...s.directDomains.map((d) => ({ kind: "domain" as const, value: d })),
+    ...s.directCidrs.map((c) => ({ kind: "cidr" as const, value: c })),
+  ]);
 </script>
 
 <section class="page">
@@ -159,38 +176,6 @@
   </div>
   <Problem />
   {#if flash}<p class="small" role="status">{t(lang, flash)}</p>{/if}
-
-  {#if app.reportOpen}
-    <div class="card report" role="dialog" aria-label={t(lang, "report.title")}>
-      <h2 class="small">{t(lang, "report.title")}</h2>
-      {#if built}
-        <p class="small">{t(lang, "report.steps", { id: built.id, address: built.address })}</p>
-        <div class="row-input">
-          <button class="btn quiet" onclick={() => copy(built!.address)}>{t(lang, "report.copyAddress")}</button>
-          <button class="btn quiet" onclick={() => copy(built!.armor ?? "")}>{t(lang, "report.copyArmor")}</button>
-        </div>
-      {:else}
-        <div class="pick">
-          <span class="small">{t(lang, "report.window")}</span>
-          <Segmented
-            value={String(win)}
-            options={[{ value: "30", label: t(lang, "report.w30") }, { value: "60", label: t(lang, "report.w60") }]}
-            label={t(lang, "report.window")}
-            onchange={(v) => ((win = Number(v)), (showPreview = false))}
-          />
-        </div>
-        <label class="add">
-          <span class="caption muted">{t(lang, "report.note")}</span>
-          <textarea class="field" rows="3" maxlength="1024" bind:value={note} onchange={() => (showPreview = false)}></textarea>
-        </label>
-        <button class="btn quiet" onclick={viewContents}>{t(lang, showPreview ? "report.hide" : "report.view")}</button>
-        {#if showPreview}<pre class="mono preview" dir="ltr">{preview}</pre>{/if}
-        <p class="caption muted">{t(lang, "report.consent")}</p>
-        <button class="btn block" onclick={createReport}>{t(lang, "report.create")}</button>
-      {/if}
-      <button class="btn quiet" onclick={closeReport}>{t(lang, "report.close")}</button>
-    </div>
-  {/if}
 
   {#if page === "app"}
     <div class="card">
@@ -207,7 +192,7 @@
       <hr />
       <div class="pick">
         <span class="small">{t(lang, "settings.language")}</span>
-        <Segmented value={lang} options={langs} label={t(lang, "settings.language")} onchange={(v) => app.setLang(v)} />
+        <MenuSelect value={lang} options={langs} label={t(lang, "settings.language")} onchange={(v) => app.setLang(v as Lang)} />
       </div>
       <hr />
       <div class="pick">
@@ -216,16 +201,15 @@
       </div>
     </div>
     {#if app.info.trayHidden}<p class="caption warning">{t(lang, "settings.noTray")}</p>{/if}
-    <div class="card actions">
-      <button class="btn quiet block" onclick={() => (app.reportOpen = true)}>{t(lang, "report.title")}</button>
-      <p class="caption muted">{t(lang, "report.hint")}</p>
-    </div>
+    <button class="card report-entry" type="button" onclick={() => { app.error = null; app.reportOpen = true; }}>
+      <span class="name">
+        <span class="small">{t(lang, "report.title")}</span>
+        <span class="caption muted">{t(lang, "report.entryHint")}</span>
+      </span>
+      <span class="chev-fwd muted" aria-hidden="true">›</span>
+    </button>
   {:else if page === "connection"}
     <div class="card">
-      <Toggle checked={s.fullTunnel} label={t(lang, "settings.fullTunnel")} hint={t(lang, "settings.fullTunnelHint")} disabled={s.killSwitch} onchange={(v) => app.saveSettings({ fullTunnel: v })} />
-      <hr />
-      <Toggle checked={s.killSwitch} label={t(lang, "settings.killSwitch")} hint={t(lang, "settings.killSwitchHint")} onchange={(v) => app.saveSettings({ killSwitch: v })} />
-      <hr />
       <Toggle checked={s.useRelays} label={t(lang, "settings.useRelays")} hint={t(lang, "settings.useRelaysHint")} onchange={(v) => app.saveSettings({ useRelays: v })} />
       <hr />
       <Toggle checked={s.shaping} label={t(lang, "settings.shaping")} hint={t(lang, "settings.shapingHint")} onchange={(v) => app.saveSettings({ shaping: v })} />
@@ -241,31 +225,81 @@
         {/each}
       </div>
     </div>
+  {:else if page === "routing"}
+    <div class="card">
+      <Toggle
+        checked={s.fullTunnel}
+        label={t(lang, "settings.fullTunnel")}
+        hint={t(lang, "settings.fullTunnelHint")}
+        onchange={(v) => app.saveSettings({ fullTunnel: v })}
+      />
+    </div>
+    <div class="card">
+      <Toggle
+        checked={s.killSwitch}
+        label={t(lang, "settings.killSwitch")}
+        hint={t(lang, "settings.killSwitchHint")}
+        onchange={(v) => app.saveSettings({ killSwitch: v })}
+      />
+    </div>
+    {#if !s.fullTunnel}
+      <div class="card block">
+        <span class="small">{t(lang, "settings.proxyTitle")}</span>
+        <span class="caption muted">{t(lang, "settings.proxyHint")}</span>
+        <div class="row-input proxy">
+          <input class="field mono host" dir="ltr" readonly tabindex="-1" value="127.0.0.1" aria-label={t(lang, "settings.proxyHost")} />
+          <input
+            class="field mono port"
+            dir="ltr"
+            inputmode="numeric"
+            spellcheck="false"
+            autocomplete="off"
+            aria-label={t(lang, "settings.proxyPort")}
+            bind:value={proxyPort}
+            onchange={() => void saveProxyPort()}
+            onkeydown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void saveProxyPort();
+              }
+            }}
+          />
+          <button class="btn" type="button" onclick={() => copy(proxyAddr)}>{t(lang, "settings.proxyCopy")}</button>
+        </div>
+        {#if proxyErr}<p class="small danger">{t(lang, proxyErr)}</p>{/if}
+      </div>
+    {/if}
   {:else if page === "dns"}
     <div class="card">
-      <label class="dns">
+      <div class="pick">
         <span class="small">{t(lang, "settings.dnsPreset")}</span>
-        <select
-          class="field select"
-          aria-label={t(lang, "settings.dnsPreset")}
+        <MenuSelect
           value={s.dnsPreset || "cloudflare"}
-          onchange={(e) => void setPreset((e.currentTarget as HTMLSelectElement).value)}
-        >
-          {#each presets as p}
-            <option value={p}>{presetLabel(p)}</option>
-          {/each}
-        </select>
-      </label>
+          options={dnsOptions}
+          label={t(lang, "settings.dnsPreset")}
+          onchange={(v) => void setPreset(v)}
+        />
+      </div>
       {#if (s.dnsPreset || "cloudflare") === "custom"}
-        <hr />
-        <label class="dns">
-          <span class="small">{t(lang, "settings.dns")}</span>
+        <div class="dns-row">
           <input
-            class="field mono" dir="ltr" spellcheck="false" autocomplete="off" bind:value={dns}
-            onchange={() => dns !== s.dns && app.saveSettings({ dns, dnsPreset: "custom" })}
+            class="field mono"
+            dir="ltr"
+            spellcheck="false"
+            autocomplete="off"
+            aria-label={t(lang, "settings.dns")}
+            placeholder={t(lang, "settings.dnsHint")}
+            bind:value={dns}
+            onkeydown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void saveDns();
+              }
+            }}
           />
-          <span class="caption muted">{t(lang, "settings.dnsHint")}</span>
-        </label>
+          <button class="btn" type="button" disabled={!dns.trim()} onclick={() => void saveDns()}>{t(lang, "action.done")}</button>
+        </div>
+        {#if dnsErr}<p class="small danger dns-err">{t(lang, dnsErr)}</p>{/if}
       {/if}
       <hr />
       <Toggle checked={s.doh} label={t(lang, "settings.doh")} hint={t(lang, "settings.dohHint")} onchange={(v) => app.saveSettings({ doh: v })} />
@@ -299,27 +333,24 @@
               void addRoute();
             }}
           />
-          <button class="btn" onclick={addRoute}>{t(lang, "action.add")}</button>
+          <button class="btn" type="button" onclick={addRoute}>{t(lang, "action.add")}</button>
         </div>
       </label>
       {#if routeErr}<p class="small danger">{t(lang, routeErr)}</p>{/if}
     </div>
     <div class="group">
-      {#if s.directDomains.length === 0 && s.directCidrs.length === 0}
-        <p class="small muted">{t(lang, "routing.empty")}</p>
+      {#if bypassItems.length === 0}
+        <div class="card empty">
+          <p class="small muted">{t(lang, "routing.empty")}</p>
+        </div>
       {:else}
         <ul class="card list">
-          {#each s.directDomains as d}
-            <li class="route">
-              <span class="mono small">{d}</span>
-              <button class="btn quiet" aria-label="{t(lang, 'action.remove')} {d}" onclick={() => removeRoute("domain", d)}>{t(lang, "action.remove")}</button>
-            </li>
-          {/each}
-          {#each s.directCidrs as c}
-            <li class="route">
-              <span class="mono small">{c}</span>
-              <button class="btn quiet" aria-label="{t(lang, 'action.remove')} {c}" onclick={() => removeRoute("cidr", c)}>{t(lang, "action.remove")}</button>
-            </li>
+          {#each bypassItems as item (item.kind + item.value)}
+            <ListRow
+              title={item.value}
+              deleteLabel={t(lang, "action.remove")}
+              ondelete={() => removeRoute(item.kind, item.value)}
+            />
           {/each}
         </ul>
       {/if}
@@ -335,15 +366,25 @@
       radial-gradient(70% 40% at 100% 0%, color-mix(in srgb, var(--dot-fg) 4%, transparent), transparent 65%);
   }
   .head { display: flex; align-items: center; gap: var(--dot-space-2); }
-  .subnav { display: flex; gap: var(--dot-space-2); flex-wrap: wrap; }
+  .subnav {
+    display: flex; flex-wrap: nowrap; gap: 6px; width: 100%; overflow-x: auto;
+  }
   .sub {
-    padding: 6px var(--dot-space-3); border: 1px solid var(--dot-border); border-radius: var(--dot-radius-pill);
-    background: none; color: var(--dot-fg-muted); font: inherit;
+    flex: 0 0 auto; padding: 5px 12px; border: 1px solid var(--dot-border); border-radius: var(--dot-radius-pill);
+    background: none; color: var(--dot-fg-muted); font: inherit; font-size: 12px; line-height: 1.2;
+    white-space: nowrap; text-align: center;
     transition: color var(--dot-dur-fast) var(--dot-ease), border-color var(--dot-dur-fast) var(--dot-ease), background var(--dot-dur-fast) var(--dot-ease);
   }
   .sub[aria-selected="true"] { color: var(--dot-fg); border-color: var(--dot-fg); background: color-mix(in srgb, var(--dot-fg) 4%, transparent); }
   hr { margin: 0; border: 0; border-top: 1px solid var(--dot-border); }
-  .dns, .pick { display: flex; flex-direction: column; gap: var(--dot-space-2); padding: var(--dot-space-3) var(--dot-space-4); }
+  .pick { display: flex; flex-direction: column; gap: var(--dot-space-2); padding: var(--dot-space-3) var(--dot-space-4); }
+  .dns-row {
+    display: flex; gap: var(--dot-space-2); align-items: center;
+    padding: 12px var(--dot-space-4) 20px;
+  }
+  .dns-row .field { flex: 1; min-width: 0; }
+  .dns-row .btn { flex: none; min-width: 4.5rem; height: 48px; }
+  .dns-err { margin: 0; padding: 0 var(--dot-space-4) var(--dot-space-3); }
   .block { display: flex; flex-direction: column; gap: var(--dot-space-1); padding: var(--dot-space-3) var(--dot-space-4); }
   .add { display: flex; flex-direction: column; gap: var(--dot-space-2); margin-top: var(--dot-space-2); }
   .chips { display: flex; flex-wrap: wrap; gap: var(--dot-space-2); margin-top: var(--dot-space-2); }
@@ -352,29 +393,21 @@
     background: none; color: var(--dot-fg-muted); font: inherit; font-family: var(--dot-font-mono); font-size: 12px;
   }
   .chip.on { color: var(--dot-fg); border-color: var(--dot-fg); }
-  .report { display: flex; flex-direction: column; gap: var(--dot-space-3); padding: var(--dot-space-4); }
-  .preview { max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; margin: 0; }
-  .actions { padding: var(--dot-space-4); }
+  .report-entry {
+    display: flex; align-items: center; gap: var(--dot-space-3);
+    padding: var(--dot-space-3) var(--dot-space-4); text-align: start; cursor: pointer;
+    background: var(--dot-surface); border: 1px solid var(--dot-border); width: 100%;
+  }
+  .report-entry:hover { background: var(--dot-surface-2); }
+  .name { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .group { display: flex; flex-direction: column; gap: var(--dot-space-2); }
-  .select {
-    appearance: none;
-    background-image: linear-gradient(45deg, transparent 50%, var(--dot-fg-muted) 50%), linear-gradient(135deg, var(--dot-fg-muted) 50%, transparent 50%);
-    background-position: calc(100% - 18px) calc(50% - 2px), calc(100% - 12px) calc(50% - 2px);
-    background-size: 6px 6px, 6px 6px;
-    background-repeat: no-repeat;
-    padding-inline-end: 36px;
-  }
-  :global([dir="rtl"]) .select {
-    background-position: 12px calc(50% - 2px), 18px calc(50% - 2px);
-    padding-inline-end: var(--dot-space-3);
-    padding-inline-start: 36px;
-  }
-  .row-input { display: flex; gap: var(--dot-space-2); }
-  .row-input .field { flex: 1; }
-  .list { list-style: none; margin: 0; padding: 0; }
-  .route {
-    display: flex; align-items: center; justify-content: space-between; gap: var(--dot-space-3);
-    min-height: 48px; padding: var(--dot-space-2) var(--dot-space-4); border-top: 1px solid var(--dot-border);
-  }
-  .route:first-child { border-top: 0; }
+  .empty { padding: var(--dot-space-4); }
+  .empty p { margin: 0; }
+  .list { list-style: none; margin: 0; padding: 0; overflow: hidden; }
+  .row-input { display: flex; gap: var(--dot-space-2); align-items: center; }
+  .row-input .field { flex: 1; min-width: 0; height: 48px; }
+  .row-input .btn { flex: none; min-width: 4.5rem; height: 48px; }
+  .proxy { margin-top: var(--dot-space-2); }
+  .proxy .host { flex: 1.2; color: var(--dot-fg-muted); }
+  .proxy .port { flex: 0.8; max-width: none; }
 </style>

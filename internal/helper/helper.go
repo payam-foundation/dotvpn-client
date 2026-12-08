@@ -8,11 +8,13 @@ package helper
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -203,6 +205,10 @@ func (h *Helper) Connect() error {
 	// session/bypass dial path cannot handle the preset keyword.
 	cfg := *c
 	cfg.Tun.DNS = bypassDNS(c.Tun.DNSPreset, c.Tun.DNS)
+	if bumped := ensureDefaultListen(&cfg); bumped {
+		_ = config.Save(h.path, &cfg)
+		c.Listen = cfg.Listen
+	}
 	h.mu.Unlock()
 	h.log.Info("connect", "full", on, "guard", c.Tun.KillSwitch, "schema", c.Schema, "n", len(c.Endpoints))
 	if !on {
@@ -216,6 +222,9 @@ func (h *Helper) Connect() error {
 		return ipc.Coded(ipc.CodeBusy, err)
 	}
 	if err != nil {
+		if isAddrInUse(err) {
+			return ipc.Coded(ipc.CodePortBusy, err)
+		}
 		h.log.Warn("connect failed", "err", err)
 	}
 	return err
@@ -452,8 +461,12 @@ func (h *Helper) Settings() ipc.Settings {
 	if preset == "" {
 		preset = "cloudflare"
 	}
+	listen := c.Listen
+	if listen == "" {
+		listen = "127.0.0.1:1080"
+	}
 	return ipc.Settings{
-		FullTunnel: c.Tun.TunnelOn(), KillSwitch: c.Tun.KillSwitch,
+		FullTunnel: c.Tun.TunnelOn(), KillSwitch: c.Tun.KillSwitch, Listen: listen,
 		DNS: c.Tun.DNS, DNSPreset: preset, DoH: c.Tun.DoH, Shaping: c.Tun.ShapingOn(), Fragment: c.FragmentMode() != transport.FragmentOff, SystemDNS: readSystemDNS(),
 		Pin: c.Pin, UseRelays: c.UseRelays, Carriers: selectableCarriers(c.Carriers),
 		DirectDomains: nonNil(c.Routing.DirectDomains), DirectCIDRs: nonNil(c.Routing.DirectCIDRs),
@@ -475,6 +488,23 @@ func (h *Helper) SetSettings(s ipc.Settings) error {
 	c.Tun.DoH = s.DoH
 	c.Tun.Shaping = &s.Shaping
 	c.Tun.Fragment, c.Fragment = s.Fragment, false
+	if s.Listen != "" {
+		if err := validateLoopbackListen(s.Listen); err != nil {
+			h.mu.Unlock()
+			return err
+		}
+		cur := c.Listen
+		if cur == "" {
+			cur = "127.0.0.1:1080"
+		}
+		// Skip the probe when keeping the current address: a running session
+		// already owns that port.
+		if s.Listen != cur && !tcpPortFree(s.Listen) {
+			h.mu.Unlock()
+			return ipc.Coded(ipc.CodePortBusy, fmt.Errorf("listen %s is already in use", s.Listen))
+		}
+		c.Listen = s.Listen
+	}
 	if s.DNSPreset != "" {
 		c.Tun.DNSPreset = s.DNSPreset
 		c.Tun.DNS = dnsForPreset(s.DNSPreset, s.DNS) // empty for system; resolved at Connect
@@ -562,4 +592,61 @@ func selectableCarriers(s []string) []string {
 		}
 	}
 	return out
+}
+
+func validateLoopbackListen(addr string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return ipc.Coded(ipc.CodeInternal, fmt.Errorf("listen must be host:port"))
+	}
+	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+		return ipc.Coded(ipc.CodeInternal, fmt.Errorf("listen must be on loopback"))
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return ipc.Coded(ipc.CodeInternal, fmt.Errorf("listen port is invalid"))
+	}
+	return nil
+}
+
+func tcpPortFree(addr string) bool {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return false
+	}
+	_ = ln.Close()
+	return true
+}
+
+func isAddrInUse(err error) bool {
+	var op *net.OpError
+	if errors.As(err, &op) {
+		return strings.Contains(strings.ToLower(op.Err.Error()), "address already in use") ||
+			strings.Contains(strings.ToLower(op.Err.Error()), "only one usage of each socket address")
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "address already in use") ||
+		strings.Contains(msg, "only one usage of each socket address")
+}
+
+// ensureDefaultListen bumps 127.0.0.1:1080 to the next free port when the
+// default is taken. Custom ports are left alone so SetSettings can report busy.
+func ensureDefaultListen(c *config.Config) bool {
+	if c.Listen == "" {
+		c.Listen = "127.0.0.1:1080"
+	}
+	if c.Listen != "127.0.0.1:1080" && c.Listen != "localhost:1080" {
+		return false
+	}
+	if tcpPortFree(c.Listen) {
+		return false
+	}
+	for port := 1081; port <= 1100; port++ {
+		addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+		if tcpPortFree(addr) {
+			c.Listen = addr
+			return true
+		}
+	}
+	return false
 }

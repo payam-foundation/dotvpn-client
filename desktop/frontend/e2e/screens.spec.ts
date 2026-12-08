@@ -57,7 +57,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(page.getByRole("heading", { name: "Connected" })).toBeVisible();
       await expect(page.getByRole("switch", { name: "Disconnect" })).toBeVisible();
       await expect(page.getByText("Frankfurt")).toBeVisible();
-      await expect(page.getByText("IP", { exact: true })).toBeVisible();
+      await expect(page.getByText(/^IP:/)).toBeVisible();
       await expect(page.getByText("203.0.113.10")).toBeVisible();
       await expect(page.getByText("Safe", { exact: true })).toBeVisible();
       expect(await limePixels(page)).toBeGreaterThan(20);
@@ -67,7 +67,7 @@ for (const theme of ["light", "dark"] as const) {
     test("failed: danger copy, no lime", async ({ page }) => {
       await open(page, `theme=${theme}&state=failed&freeze`);
       await expect(page.getByRole("heading", { name: "Failed" })).toBeVisible();
-      await expect(page.getByText("Couldn't connect. Dot VPN keeps trying.")).toBeVisible();
+      await expect(page.getByText("Connection timed out. Check your network and try again.")).toBeVisible();
       expect(await limePixels(page)).toBe(0);
       await shot(page, `home-failed-${theme}`);
     });
@@ -82,13 +82,13 @@ for (const theme of ["light", "dark"] as const) {
       await shot(page, `relay-${theme}`);
       await page.getByRole("button", { name: /Public relays/ }).click();
       await expect(page.getByText("Relay DE")).toBeVisible();
-      await page.getByRole("button", { name: "Back" }).first().click();
+      await page.locator(".backdrop").click({ force: true });
       await page.getByRole("button", { name: /Private relays/ }).click();
       await expect(page.getByText("Home Relay")).toBeVisible();
-      await page.getByRole("button", { name: "Back" }).first().click();
+      await page.locator(".backdrop").click({ force: true });
       await page.getByRole("button", { name: "Settings" }).click();
-      await page.getByRole("tab", { name: "Connection" }).click();
-      await expect(page.getByRole("switch", { name: /Block traffic/ })).toBeVisible();
+      await page.getByRole("tab", { name: "Routing" }).click();
+      await expect(page.getByRole("switch", { name: /Kill switch/ })).toBeVisible();
       await page.getByRole("tab", { name: "Bypass" }).click();
       await expect(page.getByText("bank.ir")).toBeVisible();
       await shot(page, `settings-${theme}`);
@@ -99,8 +99,8 @@ for (const theme of ["light", "dark"] as const) {
 test("toggles are fg, never lime", async ({ page }) => {
   await open(page, "state=off&killswitch");
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("tab", { name: "Connection" }).click();
-  await expect(page.getByRole("switch", { name: /Block traffic/ })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("tab", { name: "Routing" }).click();
+  await expect(page.getByRole("switch", { name: /Kill switch/ })).toHaveAttribute("aria-checked", "true");
   expect(await limePixels(page)).toBe(0);
 });
 
@@ -199,10 +199,11 @@ test("dns presets show resolver addresses", async ({ page }) => {
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("tab", { name: "DNS" }).click();
   const select = page.getByLabel("Resolver");
-  await expect(select.locator("option", { hasText: "Google (8.8.8.8)" })).toHaveCount(1);
-  await expect(select.locator("option", { hasText: "System (192.168.1.1)" })).toHaveCount(1);
-  await select.selectOption("system");
-  // System is only a preset option — no redundant System DNS box.
+  await select.click();
+  await expect(page.getByRole("option", { name: "Google (8.8.8.8)" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "System (192.168.1.1)" })).toBeVisible();
+  await page.getByRole("option", { name: "System (192.168.1.1)" }).click();
+  // System is only a preset option - no redundant System DNS box.
   await expect(page.getByText("System DNS", { exact: true })).toHaveCount(0);
   await expect(page.locator(".sys")).toHaveCount(0);
 });

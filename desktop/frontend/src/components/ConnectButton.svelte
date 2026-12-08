@@ -68,9 +68,19 @@
     color: var(--dot-bg);
     box-shadow: 0 12px 32px color-mix(in srgb, var(--dot-fg) 18%, transparent);
   }
-  .orb.busy { border-color: color-mix(in srgb, var(--dot-fg) 35%, var(--dot-border)); }
-  .orb.failed { border-color: var(--dot-danger); }
-  .label { position: relative; z-index: 2; font-weight: 600; }
+  .orb.busy {
+    background: var(--dot-surface-2);
+    border-color: color-mix(in srgb, var(--dot-fg) 35%, var(--dot-border));
+    color: var(--dot-fg);
+    box-shadow: none;
+  }
+  .orb.failed {
+    background: var(--dot-fg);
+    border-color: var(--dot-danger);
+    color: var(--dot-bg);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--dot-danger) 35%, transparent);
+  }
+  .label { position: relative; z-index: 2; font-weight: 600; text-align: center; padding: 0 12px; }
   .ring {
     position: absolute; inset: -12px; border-radius: 50%;
     border: 1.5px solid color-mix(in srgb, var(--dot-fg) 28%, transparent);

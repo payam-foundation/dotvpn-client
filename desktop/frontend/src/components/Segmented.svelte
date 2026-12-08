@@ -9,7 +9,7 @@
 
 <div class="seg" role="radiogroup" aria-label={label}>
   {#each options as o}
-    <button role="radio" aria-checked={value === o.value} class="small" onclick={() => onchange(o.value)}>{o.label}</button>
+    <button type="button" role="radio" aria-checked={value === o.value} class="small" onclick={() => onchange(o.value)}>{o.label}</button>
   {/each}
 </div>
 
@@ -18,7 +18,10 @@
   button {
     flex: 1; min-height: 36px; padding: 0 var(--dot-space-3); border: 0; border-radius: 8px;
     background: transparent; color: var(--dot-fg-muted);
-    transition: background var(--dot-dur-fast) var(--dot-ease);
+    /* Match .small / toggle labels — do not inherit body 16px. */
+    font: 400 14px / calc(20px + var(--lh)) var(--dot-font-sans);
+    transition: background var(--dot-dur-fast) var(--dot-ease), color var(--dot-dur-fast) var(--dot-ease);
   }
+  :global(html[lang="fa"]) button { font-family: var(--dot-font-fa); letter-spacing: 0; }
   button[aria-checked="true"] { background: var(--dot-bg); color: var(--dot-fg); box-shadow: 0 0 0 1px var(--dot-border); }
 </style>

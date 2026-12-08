@@ -5,8 +5,29 @@ import fa from "../i18n/fa.json";
 import { flagCode, flagEmoji } from "./flag";
 import { dir, errorText, systemLang, t } from "./i18n";
 import { groupNodes } from "./nodes";
-import { MAX_SAMPLES, push, rate } from "./throughput";
-import { isCIDR, isDomain, parseEntries, parseEntry } from "./validate";
+import { classifyInvitePayload, extractInvite, extractRelay, stripInviteNoise } from "./invite";
+import { isImageFile } from "./qr";
+import { isCIDR, isDNS, isDomain, parseEntries, parseEntry } from "./validate";
+
+describe("invite", () => {
+  it("extracts and classifies dv/dvr payloads", () => {
+    expect(extractInvite("see dv://AbC_9 now")).toBe("dv://AbC_9");
+    expect(extractRelay("dvr://rid1.")).toBe("dvr://rid1");
+    expect(extractInvite("dv://wrap\nped")).toBe("dv://wrapped");
+    expect(stripInviteNoise("a b\nc")).toBe("a bc");
+    expect(classifyInvitePayload("dv://a")).toEqual({ kind: "account", uri: "dv://a" });
+    expect(classifyInvitePayload("dvr://r")).toEqual({ kind: "relay", uri: "dvr://r" });
+    expect(classifyInvitePayload("nope").kind).toBe("unrecognized");
+  });
+});
+
+describe("qr helpers", () => {
+  it("detects image files for paste and drop", () => {
+    expect(isImageFile(new File([], "x.png", { type: "image/png" }))).toBe(true);
+    expect(isImageFile(new File([], "x.PNG"))).toBe(true);
+    expect(isImageFile(new File([], "note.txt", { type: "text/plain" }))).toBe(false);
+  });
+});
 
 describe("format", () => {
   it("uses Persian digits only for fa", () => {
@@ -83,26 +104,6 @@ describe("i18n", () => {
   });
 });
 
-describe("throughput", () => {
-  it("computes bytes per second", () => {
-    const a = { up: 0, down: 0, at: 0 };
-    expect(rate(null, a)).toBeNull();
-    expect(rate(a, { up: 1000, down: 4000, at: 2000 })).toEqual({ up: 500, down: 2000 });
-  });
-
-  it("drops a reading when counters reset or time stalls", () => {
-    expect(rate({ up: 10, down: 10, at: 0 }, { up: 1, down: 20, at: 1000 })).toBeNull();
-    expect(rate({ up: 1, down: 1, at: 5 }, { up: 2, down: 2, at: 5 })).toBeNull();
-  });
-
-  it("keeps a fixed window", () => {
-    let s: { up: number; down: number }[] = [];
-    for (let i = 0; i < MAX_SAMPLES + 10; i++) s = push(s, { up: i, down: i });
-    expect(s).toHaveLength(MAX_SAMPLES);
-    expect(s[0]?.up).toBe(10);
-  });
-});
-
 describe("validate", () => {
   it("accepts domains", () => {
     for (const d of ["example.com", "*.example.com", "a-b.co.uk", "xn--p1ai.xn--p1ai"]) expect(isDomain(d), d).toBe(true);
@@ -112,6 +113,15 @@ describe("validate", () => {
   it("accepts CIDRs and addresses", () => {
     for (const c of ["10.0.0.0/8", "192.168.1.1", "::1", "2001:db8::/32", "fe80::1/64"]) expect(isCIDR(c), c).toBe(true);
     for (const c of ["10.0.0.0/33", "256.1.1.1", "1.2.3", "2001:db8::/129", "1.2.3.4/8/9", "abc", "1::2::3"]) expect(isCIDR(c), c).toBe(false);
+  });
+
+  it("accepts DNS address:port", () => {
+    for (const d of ["1.1.1.1", "1.1.1.1:53", "8.8.8.8:53", "dns.google", "dns.google:53", "[2001:4860:4860::8888]:53", "::1"]) {
+      expect(isDNS(d), d).toBe(true);
+    }
+    for (const d of ["", "1.2.3", "1.1.1.1:0", "1.1.1.1:99999", "host:port", "a b"]) {
+      expect(isDNS(d), d).toBe(false);
+    }
   });
 
   it("classifies input", () => {

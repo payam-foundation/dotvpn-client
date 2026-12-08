@@ -14,6 +14,7 @@ const frozen = q.has("freeze");
 let settings: Settings = {
   fullTunnel: true,
   killSwitch: q.has("killswitch"),
+  listen: "127.0.0.1:1080",
   dns: "1.1.1.1:53",
   dnsPreset: "cloudflare",
   doh: false,

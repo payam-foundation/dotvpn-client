@@ -24,3 +24,21 @@ export function errorText(lang: Lang, code: string): string {
   const key = `err.${code}`;
   return key in en ? t(lang, key) : t(lang, "err.internal");
 }
+
+/** Map raw tunnel/control errors to a short user-facing i18n key. */
+export function friendlyFailureKey(reason?: string): string {
+  const r = (reason ?? "").toLowerCase();
+  if (r.includes("timeout") || r.includes("deadline exceeded") || r.includes("timed out")) return "err.timeout";
+  if (
+    (r.includes("ctrl.dotvpn") || r.includes("control")) &&
+    (r.includes("unreachable") ||
+      r.includes("failed to connect") ||
+      r.includes("connection refused") ||
+      r.includes("context canceled") ||
+      r.includes("using cache"))
+  ) {
+    return "err.control";
+  }
+  if (r.includes("network") || r.includes("unreachable") || r.includes("no route")) return "err.network";
+  return "err.failed";
+}

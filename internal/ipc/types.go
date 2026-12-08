@@ -13,7 +13,7 @@ import "time"
 // Version is the protocol version; client and helper must match.
 // Bump when the helper binary must be reinstalled for a protocol or
 // behavior change the desktop cannot paper over.
-const Version = 12
+const Version = 13
 
 // State is where the connection is in its life.
 type State string
@@ -148,6 +148,8 @@ type Settings struct {
 	// FullTunnel routes all traffic; off serves the local proxy only.
 	FullTunnel bool `json:"fullTunnel"`
 	KillSwitch bool `json:"killSwitch"`
+	// Listen is the local mixed SOCKS5+HTTP proxy address (loopback host:port).
+	Listen string `json:"listen,omitempty"`
 	// DNS is the resolver the client itself uses, "ip:port".
 	DNS string `json:"dns"`
 	// DNSPreset names a known resolver (system, cloudflare, google, quad9, custom).

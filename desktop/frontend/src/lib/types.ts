@@ -86,6 +86,8 @@ export interface ImportResult {
 export interface Settings {
   fullTunnel: boolean;
   killSwitch: boolean;
+  /** Local mixed SOCKS5+HTTP proxy address (loopback host:port). */
+  listen?: string;
   dns: string;
   dnsPreset?: string;
   doh: boolean;
@@ -151,6 +153,7 @@ export const emptyStatus: Status = {
 export const emptySettings: Settings = {
   fullTunnel: true,
   killSwitch: false,
+  listen: "127.0.0.1:1080",
   dns: "",
   dnsPreset: "cloudflare",
   doh: false,

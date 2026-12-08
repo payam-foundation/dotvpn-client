@@ -3,6 +3,8 @@
   import { app } from "../lib/app.svelte";
   import { middleTruncate } from "../lib/format";
   import { t } from "../lib/i18n";
+  import { classifyInvitePayload, extractInvite, extractRelay } from "../lib/invite";
+  import { decodeQrFromFile, imageFileFromDataTransfer } from "../lib/qr";
   import Icon from "./Icon.svelte";
   import Problem from "./Problem.svelte";
 
@@ -14,18 +16,30 @@
   let relayOpen = $state(false);
   let focused = $state(false);
   let busy = $state(false);
+  let dropOver = $state(false);
+  let qrNotice = $state("");
 
   const lang = $derived(app.lang);
   const shown = $derived(focused ? value : middleTruncate(value, 38));
 
-  function extractInvite(raw: string): string {
-    const m = /dv:\/\/[A-Za-z0-9_-]+/.exec(raw.replace(/[ \t\n\r]/g, ""));
-    return m?.[0] ?? raw.trim();
-  }
-
-  function extractRelay(raw: string): string {
-    const m = /dvr:\/\/[A-Za-z0-9_-]+/.exec(raw.replace(/[ \t\n\r]/g, ""));
-    return m?.[0] ?? raw.trim();
+  async function applyQrPayload(raw: string | null) {
+    qrNotice = "";
+    if (!raw) {
+      qrNotice = "invite.qrUnrecognized";
+      return;
+    }
+    const kind = classifyInvitePayload(raw);
+    if (kind.kind === "account") {
+      value = kind.uri;
+      return;
+    }
+    if (kind.kind === "relay") {
+      relayURI = kind.uri;
+      showRelay = true;
+      relayOpen = true;
+      return;
+    }
+    qrNotice = "invite.qrUnrecognized";
   }
 
   async function paste() {
@@ -43,6 +57,21 @@
     } catch {
       // clipboard optional
     }
+  }
+
+  async function onPaste(e: ClipboardEvent) {
+    const file = imageFileFromDataTransfer(e.clipboardData);
+    if (!file) return;
+    e.preventDefault();
+    await applyQrPayload(await decodeQrFromFile(file));
+  }
+
+  async function onDrop(e: DragEvent) {
+    e.preventDefault();
+    dropOver = false;
+    const file = imageFileFromDataTransfer(e.dataTransfer);
+    if (!file) return;
+    await applyQrPayload(await decodeQrFromFile(file));
   }
 
   async function submit(e: Event) {
@@ -79,7 +108,17 @@
   }
 </script>
 
-<form onsubmit={submit}>
+<form
+  onsubmit={submit}
+  onpaste={onPaste}
+  ondragover={(e) => {
+    e.preventDefault();
+    dropOver = true;
+  }}
+  ondragleave={() => (dropOver = false)}
+  ondrop={onDrop}
+  class:drop={dropOver}
+>
   <label class="small muted" for="invite">{t(lang, "invite.label")}</label>
   <div class="row">
     <input
@@ -95,11 +134,13 @@
       onfocus={() => (focused = true)}
       onblur={() => (focused = false)}
     />
-    <button type="button" class="btn quiet" onclick={paste} aria-label={t(lang, "action.paste")}>
+    <button type="button" class="btn" onclick={paste} aria-label={t(lang, "action.paste")}>
       <Icon name="paste" /><span class="small">{t(lang, "action.paste")}</span>
     </button>
   </div>
-  <p class="caption muted">{t(lang, "invite.hint")}</p>
+  {#if qrNotice}
+    <p class="caption danger">{t(lang, qrNotice)}</p>
+  {/if}
 
   {#if showRelay}
     <p class="caption muted reach">{t(lang, "invite.needsRelay")}</p>
@@ -120,7 +161,7 @@
           placeholder={t(lang, "invite.relayPlaceholder")}
           bind:value={relayURI}
         />
-        <button type="button" class="btn quiet" onclick={pasteRelay} aria-label={t(lang, "action.paste")}>
+        <button type="button" class="btn" onclick={pasteRelay} aria-label={t(lang, "action.paste")}>
           <Icon name="paste" /><span class="small">{t(lang, "action.paste")}</span>
         </button>
       </div>
@@ -134,10 +175,12 @@
 
 <style>
   form { display: flex; flex-direction: column; gap: var(--dot-space-3); }
+  form.drop { outline: 1px dashed var(--dot-fg-muted); outline-offset: 4px; border-radius: 8px; }
   .row { display: flex; gap: var(--dot-space-2); }
   .row .field { flex: 1; min-width: 0; text-overflow: ellipsis; }
   .row .btn { padding: 0 var(--dot-space-3); }
   .reach { text-align: start; }
+  .danger { color: var(--dot-danger, #c0392b); }
   .linkish {
     align-self: flex-start; padding: 0; border: 0; background: none;
     color: var(--dot-fg); font: 500 13px / 18px var(--dot-font-sans);
