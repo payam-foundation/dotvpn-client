@@ -35,15 +35,20 @@ h1, h2, h3, p { margin: 0; }
 .h3 { font: 600 18px / calc(26px + var(--lh)) var(--dot-font-sans); letter-spacing: -0.01em; }
 .small { font: 400 14px / calc(20px + var(--lh)) var(--dot-font-sans); }
 .caption { font: 500 12px / calc(16px + var(--lh)) var(--dot-font-sans); }
-.mono { font: 400 13px / 20px var(--dot-font-mono); direction: ltr; unicode-bidi: isolate; }
+.mono { font-family: var(--dot-font-mono); direction: ltr; unicode-bidi: isolate; }
+.meta.mono, .count.mono, span.mono.muted { font-size: 13px; line-height: 20px; }
 .muted { color: var(--dot-fg-muted); }
 html[lang="fa"] .h2, html[lang="fa"] .h3, html[lang="fa"] .small, html[lang="fa"] .caption { font-family: var(--dot-font-fa); letter-spacing: 0; }
 
+/* Forward chevrons flip in RTL; dropdown ▾ chevrons do not use this class. */
+.chev-fwd { flex: none; font-size: 18px; line-height: 1; }
+html[dir="rtl"] .chev-fwd { transform: scaleX(-1); }
+
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--dot-space-2);
-  min-height: 48px; padding: 0 var(--dot-space-4);
+  box-sizing: border-box; height: 48px; min-height: 48px; padding: 0 var(--dot-space-4);
   border-radius: var(--dot-radius-md); border: 1px solid var(--dot-border);
-  background: transparent; font-weight: 500;
+  background: transparent; font-weight: 500; line-height: 1;
   transition: background var(--dot-dur-fast) var(--dot-ease), opacity var(--dot-dur-fast) var(--dot-ease);
 }
 .btn:hover { background: var(--dot-surface-2); }
@@ -57,9 +62,12 @@ html[lang="fa"] .h2, html[lang="fa"] .h3, html[lang="fa"] .small, html[lang="fa"
 .card { background: var(--dot-surface); border: 1px solid var(--dot-border); border-radius: var(--dot-radius-lg); }
 
 .field {
-  width: 100%; min-height: 48px; padding: 0 var(--dot-space-3);
+  box-sizing: border-box; width: 100%; height: 48px; min-height: 48px; padding: 0 var(--dot-space-3);
   background: var(--dot-surface-2); border: 1px solid transparent; border-radius: var(--dot-radius-sm);
+  font: inherit; font-size: 14px; line-height: 1.25;
 }
+.field.mono { font-family: var(--dot-font-mono); font-size: 14px; line-height: 1.25; }
+textarea.field { height: auto; min-height: 80px; padding: var(--dot-space-2) var(--dot-space-3); }
 .field:focus { outline: none; border-color: var(--dot-fg); }
 .field::placeholder { color: var(--dot-fg-muted); }
 

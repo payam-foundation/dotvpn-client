@@ -45,11 +45,9 @@
     place-items: center;
     width: 148px; height: 148px; border-radius: 50%;
     flex: none;
-    border: 1.5px solid var(--dot-border);
-    background:
-      radial-gradient(120% 80% at 30% 20%, color-mix(in srgb, var(--dot-fg) 6%, transparent), transparent 55%),
-      var(--dot-surface);
-    color: var(--dot-fg);
+    border: 1.5px solid var(--dot-fg);
+    background: var(--dot-fg);
+    color: var(--dot-bg);
     font: var(--dot-text-h3);
     letter-spacing: var(--dot-tracking-h3);
     cursor: pointer;
@@ -59,18 +57,28 @@
       color var(--dot-dur-base) var(--dot-ease),
       transform var(--dot-dur-fast) var(--dot-ease),
       box-shadow var(--dot-dur-base) var(--dot-ease);
+    box-shadow: 0 12px 32px color-mix(in srgb, var(--dot-fg) 18%, transparent);
   }
-  .orb:hover { background: var(--dot-surface-2); }
+  .orb:hover { filter: brightness(1.06); }
   .orb:active { transform: scale(0.98); }
   .orb.on {
     background: var(--dot-fg);
     border-color: var(--dot-fg);
     color: var(--dot-bg);
-    box-shadow: 0 12px 32px color-mix(in srgb, var(--dot-fg) 18%, transparent);
   }
-  .orb.busy { border-color: color-mix(in srgb, var(--dot-fg) 35%, var(--dot-border)); }
-  .orb.failed { border-color: var(--dot-danger); }
-  .label { position: relative; z-index: 2; font-weight: 600; }
+  .orb.busy {
+    background: var(--dot-surface-2);
+    border-color: color-mix(in srgb, var(--dot-fg) 35%, var(--dot-border));
+    color: var(--dot-fg);
+    box-shadow: none;
+  }
+  .orb.failed {
+    background: var(--dot-fg);
+    border-color: var(--dot-danger);
+    color: var(--dot-bg);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--dot-danger) 35%, transparent);
+  }
+  .label { position: relative; z-index: 2; font-weight: 600; text-align: center; padding: 0 12px; }
   .ring {
     position: absolute; inset: -12px; border-radius: 50%;
     border: 1.5px solid color-mix(in srgb, var(--dot-fg) 28%, transparent);

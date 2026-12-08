@@ -3,7 +3,9 @@
   import { api } from "./lib/api";
   import { app, type Tab } from "./lib/app.svelte";
   import { dir, t } from "./lib/i18n";
+  import Hop from "./components/Hop.svelte";
   import Icon from "./components/Icon.svelte";
+  import ReportSheet from "./components/ReportSheet.svelte";
   import Account from "./screens/Account.svelte";
   import Home from "./screens/Home.svelte";
   import Invite from "./screens/Invite.svelte";
@@ -32,12 +34,17 @@
   const tabs: { id: Tab; icon: string; key: string }[] = [
     { id: "home", icon: "connect", key: "tab.home" },
     { id: "account", icon: "invite", key: "tab.account" },
-    { id: "relay", icon: "through", key: "tab.relay" },
+    { id: "relay", icon: "servers", key: "tab.relay" },
     { id: "settings", icon: "settings", key: "tab.settings" },
   ];
 </script>
 
-{#if app.ready}
+{#if !app.ready}
+  <div class="splash" aria-busy="true" aria-label={t(lang, "app.name")}>
+    <Hop state="connecting" size={96} dark={app.dark} label={t(lang, "app.name")} />
+    <span class="splash-name">{t(lang, "app.name")}</span>
+  </div>
+{:else}
   <div class="shell">
     <main>
       {#if blocked}
@@ -85,7 +92,17 @@
   </div>
 {/if}
 
+<ReportSheet />
+
 <style>
+  .splash {
+    height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 18px; background: var(--dot-bg);
+  }
+  .splash-name {
+    font: 600 28px / 1.1 var(--dot-font-sans);
+    letter-spacing: -0.03em; color: var(--dot-fg);
+  }
   .shell { height: 100%; display: flex; flex-direction: column; max-width: 680px; margin: 0 auto; }
   main { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; user-select: none; }
   main > :global(section) { flex: 1; }

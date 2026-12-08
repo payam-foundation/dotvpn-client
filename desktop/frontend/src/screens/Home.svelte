@@ -2,7 +2,7 @@
   import { api } from "../lib/api";
   import { app } from "../lib/app.svelte";
   import { formatDuration, formatLatency } from "../lib/format";
-  import { t } from "../lib/i18n";
+  import { friendlyFailureKey, t } from "../lib/i18n";
   import { groupNodes } from "../lib/nodes";
   import AdSlot from "../components/AdSlot.svelte";
   import Flag from "../components/Flag.svelte";
@@ -71,8 +71,19 @@
     if (ipTone === "unsafe") return t(lang, "home.ipUnsafe");
     return t(lang, "home.ipCheckingBadge");
   });
+  const failMsg = $derived(t(lang, friendlyFailureKey(st.error)));
+  const featureTags = $derived.by(() => {
+    const tags: string[] = [];
+    if (app.settings.killSwitch) tags.push(t(lang, "home.tagKillSwitch"));
+    if (app.settings.fragment) tags.push(t(lang, "home.tagFragment"));
+    if (app.settings.shaping) tags.push(t(lang, "home.tagShaping"));
+    return tags;
+  });
 
-  const nodes = $derived(groupNodes(app.servers));
+  // Account unreachable ⇒ don't pretend the control plane's server list is live.
+  const controlOk = $derived(!!(app.account.name?.trim()) || !st.configured);
+  const liveServers = $derived(controlOk ? app.servers : []);
+  const nodes = $derived(groupNodes(liveServers));
   const selected = $derived.by(() => {
     const pin = app.settings.pin ?? "";
     if (pin) {
@@ -98,8 +109,9 @@
 
   async function openPicker() {
     app.pickerOpen = true;
-    const needProbe = !probedOnce && !app.servers.some((s) => (s.latencyMs ?? 0) > 0);
-    if (!needProbe || probing) return;
+    if (!controlOk || probing) return;
+    const needProbe = !probedOnce && !liveServers.some((s) => (s.latencyMs ?? 0) > 0);
+    if (!needProbe && liveServers.length > 0) return;
     probing = true;
     try {
       app.servers = await api.probeServers();
@@ -158,26 +170,31 @@
     onToggle={() => void app.toggleConnect()}
   />
 
+  {#if featureTags.length}
+    <div class="tags">
+      {#each featureTags as tag}
+        <span class="badge relay">{tag}</span>
+      {/each}
+    </div>
+  {/if}
+
   {#if blocked}<p class="small warning center">{t(lang, "route.blocked")}</p>{/if}
   {#if connected && !routed}
     <p class="small warning center">{t(lang, "home.proxyOnly")}</p>
   {/if}
   {#if st.state === "failed"}
-    <p class="small danger center">{t(lang, "err.failed")}</p>
-    {#if st.error}<p class="mono muted err center">{st.error}</p>{/if}
+    <p class="small danger center">{failMsg}</p>
   {:else if st.state === "switching"}
     <p class="small muted center">{t(lang, "err.fallback")}</p>
-  {:else if busy && st.error}
-    <p class="mono muted err center">{st.error}</p>
   {/if}
   <Problem />
 
   <div class="ip mono center" aria-live="polite">
-    <span class="caption muted">{ipLabel}</span>
     <div class="ip-row">
+      <span class="small">{ipLabel}:</span>
       <span class="small ip-addr">{ipValue}</span>
-      {#if ipTone !== "idle"}
-        <span class="badge" class:safe={ipTone === "safe"} class:unsafe={ipTone === "unsafe"} class:warn={ipTone === "warn"}>{badgeLabel}</span>
+      {#if ipTone === "safe" || ipTone === "unsafe"}
+        <span class="badge" class:safe={ipTone === "safe"} class:unsafe={ipTone === "unsafe"}>{badgeLabel}</span>
       {/if}
     </div>
     {#if sessionPing || (connected && st.carrier)}
@@ -192,8 +209,13 @@
     {/if}
   </div>
 
-  <button class="server card" class:auto-on={auto} onclick={() => void openPicker()} disabled={app.servers.length === 0}>
-    {#if auto}
+  <button class="server card" class:auto-on={auto && nodes.length > 0} onclick={() => void openPicker()}>
+    {#if nodes.length === 0}
+      <span class="flag auto" aria-hidden="true"><Icon name="servers" size={22} /></span>
+      <span class="name">
+        <span class="small">{t(lang, "servers.empty")}</span>
+      </span>
+    {:else if auto}
       <span class="flag auto" aria-hidden="true"><Icon name="route" size={22} /></span>
       <span class="name">
         <span class="small">{t(lang, "servers.auto")}</span>
@@ -203,14 +225,18 @@
           <span class="caption muted">{t(lang, "servers.autoHint")}</span>
         {/if}
       </span>
-      <span class="meta mono muted">{selected?.latencyMs ? formatLatency(selected.latencyMs, lang) : "·"}</span>
+      {#if selected?.latencyMs}
+        <span class="meta mono muted">{formatLatency(selected.latencyMs, lang)}</span>
+      {/if}
     {:else}
       <Flag cc={flagCC} />
       <span class="name">
         <span class="small">{selected ? selected.name : t(lang, "servers.empty")}</span>
         {#if flagCC}<span class="caption muted">{flagCC}</span>{/if}
       </span>
-      <span class="meta mono muted">{selected?.latencyMs ? formatLatency(selected.latencyMs, lang) : "-"}</span>
+      {#if selected?.latencyMs}
+        <span class="meta mono muted">{formatLatency(selected.latencyMs, lang)}</span>
+      {/if}
     {/if}
   </button>
 
@@ -225,38 +251,41 @@
     <div class="panel card">
       <header class="sheet-head">
         <h2 class="title">{t(lang, "home.pickServer")}</h2>
-        <button class="btn quiet compact" onclick={() => (app.pickerOpen = false)}>{t(lang, "action.back")}</button>
       </header>
-      {#if probing}
-        <p class="caption muted probe">{t(lang, "servers.probing")}</p>
-      {/if}
-      <ul class="list" role="radiogroup" aria-label={t(lang, "home.pickServer")}>
-        <li>
-          <button role="radio" aria-checked={auto} class="row" class:picked={auto} onclick={pickAuto}>
-            <span class="mark" class:sel={auto}></span>
-            <span class="flag auto" aria-hidden="true"><Icon name="route" size={20} /></span>
-            <span class="name">
-              <span class="small">{t(lang, "servers.auto")}</span>
-              <span class="caption muted">{t(lang, "servers.autoHint")}</span>
-            </span>
-            {#if auto}<span class="meta caption live">{t(lang, "servers.pinned")}</span>{/if}
-          </button>
-        </li>
-        {#each nodes as n (n.name)}
+      {#if nodes.length === 0 && !probing}
+        <div class="empty">
+          <Icon name="servers" size={36} />
+          <p class="small muted">{t(lang, "servers.empty")}</p>
+        </div>
+      {:else}
+        <ul class="list" role="radiogroup" aria-label={t(lang, "home.pickServer")}>
           <li>
-            <button role="radio" aria-checked={!!app.settings.pin && n.ids.includes(app.settings.pin)} class="row" class:picked={!!app.settings.pin && n.ids.includes(app.settings.pin)} onclick={() => pick(n.id)}>
-              <span class="mark" class:sel={!!app.settings.pin && n.ids.includes(app.settings.pin)}></span>
-              <Flag cc={n.country} />
+            <button role="radio" aria-checked={auto} class="row" class:picked={auto} onclick={pickAuto}>
+              <span class="mark" class:sel={auto}></span>
+              <span class="flag auto" aria-hidden="true"><Icon name="route" size={20} /></span>
               <span class="name">
-                <span class="small">{n.name}</span>
-                {#if n.active}<span class="caption live"><span class="dot" aria-hidden="true"></span>{t(lang, "servers.active")}</span>
-                {:else if n.country}<span class="caption muted">{n.country}</span>{/if}
+                <span class="small">{t(lang, "servers.auto")}</span>
+                <span class="caption muted">{t(lang, "servers.autoHint")}</span>
               </span>
-              <span class="meta mono muted">{n.latencyMs ? formatLatency(n.latencyMs, lang) : "-"}</span>
+              {#if auto}<span class="meta caption live">{t(lang, "servers.pinned")}</span>{/if}
             </button>
           </li>
-        {/each}
-      </ul>
+          {#each nodes as n (n.name)}
+            <li>
+              <button role="radio" aria-checked={!!app.settings.pin && n.ids.includes(app.settings.pin)} class="row" class:picked={!!app.settings.pin && n.ids.includes(app.settings.pin)} onclick={() => pick(n.id)}>
+                <span class="mark" class:sel={!!app.settings.pin && n.ids.includes(app.settings.pin)}></span>
+                <Flag cc={n.country} />
+                <span class="name">
+                  <span class="small">{n.name}</span>
+                  {#if n.active}<span class="caption live"><span class="dot" aria-hidden="true"></span>{t(lang, "servers.active")}</span>
+                  {:else if n.country}<span class="caption muted">{n.country}</span>{/if}
+                </span>
+                <span class="meta mono muted">{n.latencyMs ? formatLatency(n.latencyMs, lang) : "-"}</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
     </div>
   </div>
 {/if}
@@ -283,12 +312,21 @@
     letter-spacing: -0.03em;
     color: var(--dot-fg);
   }
-  .status { margin: 0; }
+  .status {
+    margin: 0;
+    font-size: 18px;
+    line-height: 1.25;
+  }
   .via { margin: 0; font-size: 12px; }
+  .tags { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
   .uptime { margin: 0; font-size: 18px; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
-  .probe { padding: var(--dot-space-2) var(--dot-space-4); margin: 0; }
+  .empty {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: var(--dot-space-2); padding: var(--dot-space-8) var(--dot-space-4);
+    color: var(--dot-fg-muted); text-align: center;
+  }
+  .empty p { margin: 0; }
   .center { text-align: center; }
-  .err { overflow-wrap: anywhere; font-size: 12px; }
   .ip {
     display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 0;
   }
@@ -303,9 +341,6 @@
   }
   .badge.unsafe {
     color: #fff; background: var(--dot-danger);
-  }
-  .badge.warn {
-    color: #fff; background: var(--dot-warning);
   }
   .badge.safe {
     color: #1a2e05; background: var(--dot-signal);
@@ -330,7 +365,7 @@
   .row.picked { background: color-mix(in srgb, var(--dot-fg) 4%, transparent); }
   .name { flex: 1; display: flex; flex-direction: column; min-width: 0; gap: 1px; }
   .meta { flex: none; font-size: 12px; min-width: 4.5em; text-align: end; }
-  .sheet { position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { position: fixed; inset: 0; z-index: 80; display: flex; align-items: flex-end; justify-content: center; }
   .backdrop { position: absolute; inset: 0; background: rgba(0,0,0,0.4); border: 0; backdrop-filter: blur(2px); }
   .panel {
     position: relative; width: min(680px, 100%); max-height: 72vh; overflow: auto;
@@ -343,13 +378,12 @@
     to { transform: none; opacity: 1; }
   }
   .sheet-head {
-    display: flex; align-items: center; justify-content: space-between; gap: var(--dot-space-3);
+    display: flex; align-items: center; gap: var(--dot-space-3);
     padding: var(--dot-space-3) var(--dot-space-4);
     border-bottom: 1px solid var(--dot-border);
     position: sticky; top: 0; background: var(--dot-surface); z-index: 1;
   }
   .title { margin: 0; font: 600 15px / 20px var(--dot-font-sans); letter-spacing: -0.01em; }
-  .compact { min-height: 36px; padding: 0 var(--dot-space-3); font-size: 13px; }
   .list { list-style: none; margin: 0; padding: 0; }
   li + li { border-top: 1px solid var(--dot-border); }
   .row {

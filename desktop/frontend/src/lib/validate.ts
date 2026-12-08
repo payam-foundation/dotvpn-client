@@ -1,5 +1,37 @@
 const label = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i;
 
+/** Custom DNS as address:port (IPv4/IPv6/hostname). Port optional; defaults implied by helper. */
+export function isDNS(raw: string): boolean {
+  const s = raw.trim();
+  if (!s || s.length > 253) return false;
+  if (s.startsWith("[") && s.includes("]:")) {
+    const end = s.indexOf("]:");
+    const host = s.slice(1, end);
+    const port = s.slice(end + 2);
+    return isV6(host) && isPort(port);
+  }
+  const colon = s.lastIndexOf(":");
+  if (colon > 0 && s.indexOf(":") === colon) {
+    const host = s.slice(0, colon);
+    const port = s.slice(colon + 1);
+    return (isV4(host) || isHostname(host)) && isPort(port);
+  }
+  if (s.includes(":")) return isV6(s); // bare IPv6, no port
+  return isV4(s) || isHostname(s);
+}
+
+function isPort(s: string): boolean {
+  return /^\d{1,5}$/.test(s) && Number(s) >= 1 && Number(s) <= 65535;
+}
+
+function isHostname(s: string): boolean {
+  if (s.length === 0 || s.length > 253) return false;
+  // Dotted-numeric strings are IPv4 candidates, not hostnames (reject 1.2.3).
+  if (/^\d+(\.\d+)*$/.test(s)) return false;
+  const parts = s.split(".");
+  return parts.length >= 1 && parts.every((p) => label.test(p));
+}
+
 /** A hostname or domain as typed by a person: example.com, *.example.com. */
 export function isDomain(s: string): boolean {
   const host = s.startsWith("*.") ? s.slice(2) : s;

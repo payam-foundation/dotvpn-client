@@ -1,6 +1,5 @@
 import { api, toAppError } from "./api";
 import { errorText, systemLang } from "./i18n";
-import { MAX_SAMPLES, push, rate, type Counters, type Sample } from "./throughput";
 import {
   emptyAccount,
   emptySettings,
@@ -19,11 +18,36 @@ import {
 
 export type Tab = "home" | "account" | "relay" | "settings";
 export type View = Tab | "invite";
-export type SettingsPage = "app" | "connection" | "dns" | "bypass";
+export type SettingsPage = "app" | "connection" | "dns" | "bypass" | "routing";
 
-const connectionKeys = new Set<keyof Settings>(["fullTunnel", "killSwitch", "dns", "dnsPreset", "doh", "shaping", "fragment", "useRelays", "carriers", "directDomains", "directCidrs"]);
+const connectionKeys = new Set<keyof Settings>(["fullTunnel", "killSwitch", "listen", "dns", "dnsPreset", "doh", "shaping", "fragment", "useRelays", "carriers", "directDomains", "directCidrs"]);
 
 const defaultPrefs: Prefs = { language: "", theme: "system", startAtLogin: false, startMinimized: true };
+const ACCOUNT_CACHE_KEY = "dotvpn.accountCache";
+
+function readAccountCache(): Account | null {
+  try {
+    const raw = localStorage.getItem(ACCOUNT_CACHE_KEY);
+    if (!raw) return null;
+    const a = JSON.parse(raw) as Account;
+    return a?.name?.trim() ? a : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeAccountCache(a: Account | null): void {
+  try {
+    if (!a?.name?.trim()) localStorage.removeItem(ACCOUNT_CACHE_KEY);
+    else localStorage.setItem(ACCOUNT_CACHE_KEY, JSON.stringify(a));
+  } catch {
+    // storage optional
+  }
+}
+
+function hasAccountDetails(a: Account): boolean {
+  return !!(a.name && a.name.trim());
+}
 
 /** Window state. Everything real lives in the helper; this only mirrors it. */
 class App {
@@ -39,7 +63,6 @@ class App {
   servers = $state<Server[]>([]);
   account = $state<Account>(emptyAccount);
   relays = $state<Relay[]>([]);
-  samples = $state<Sample[]>([]);
   view = $state<View>("home");
   settingsPage = $state<SettingsPage>("app");
   pickerOpen = $state(false);
@@ -53,10 +76,9 @@ class App {
   /** Connection settings changed while connected; they apply on the next connect. */
   pendingApply = $state(false);
 
-  #last: Counters | null = null;
-
   /** Jump to the report dialog (from a connect failure). */
   openReport(): void {
+    this.error = null;
     this.view = "settings";
     this.settingsPage = "app";
     this.reportOpen = true;
@@ -120,15 +142,29 @@ class App {
       this.settings = await api.settings();
       this.servers = await api.servers();
       if (this.status.configured) {
+        if (!hasAccountDetails(this.account)) {
+          const cached = readAccountCache();
+          if (cached) this.account = cached;
+        }
         try {
-          this.account = await api.account();
+          const next = await api.account();
+          if (hasAccountDetails(next)) {
+            this.account = next;
+            writeAccountCache(next);
+          } else if (!hasAccountDetails(this.account)) {
+            this.account = emptyAccount;
+          }
         } catch (e) {
           if (this.#onAuthLost(e)) return;
-          this.account = emptyAccount;
+          if (!hasAccountDetails(this.account)) {
+            const cached = readAccountCache();
+            this.account = cached ?? emptyAccount;
+          }
         }
         this.relays = await api.relays().catch(() => []);
       } else {
         this.account = emptyAccount;
+        writeAccountCache(null);
         this.relays = [];
       }
     } catch (e) {
@@ -153,7 +189,11 @@ class App {
       if (this.view === "home" || this.pickerOpen) this.servers = await api.servers();
       if (this.view === "account") {
         try {
-          this.account = await api.account();
+          const next = await api.account();
+          if (hasAccountDetails(next)) {
+            this.account = next;
+            writeAccountCache(next);
+          }
         } catch (e) {
           if (this.#onAuthLost(e)) return;
         }
@@ -169,6 +209,7 @@ class App {
     const err = toAppError(e);
     if (err.code !== "auth") return false;
     this.account = emptyAccount;
+    writeAccountCache(null);
     this.relays = [];
     this.servers = [];
     this.status = { ...emptyStatus, configured: false };
@@ -182,15 +223,6 @@ class App {
     const prev = this.status.state;
     this.status = s;
     this.helper = true;
-    if (!s.running || s.state === "off") {
-      this.#last = null;
-      if (this.samples.length) this.samples = [];
-    } else {
-      const cur: Counters = { up: s.upBytes, down: s.downBytes, at: Date.parse(s.at) || Date.now() };
-      const r = rate(this.#last, cur);
-      this.#last = cur;
-      if (r) this.samples = push(this.samples, r);
-    }
     if (!s.running || s.state === "connecting") this.pendingApply = false;
     if (prev !== s.state) void api.servers().then((v) => (this.servers = v)).catch(() => {});
     if (s.state !== "failed" && prev === "failed") this.error = null;
@@ -227,6 +259,7 @@ class App {
   async saveSettings(patch: Partial<Settings>): Promise<void> {
     const next = { ...this.settings, ...patch };
     if (next.killSwitch) next.fullTunnel = true;
+    if (patch.fullTunnel === false) next.killSwitch = false;
     const changed = (Object.keys(patch) as (keyof Settings)[]).some((k) => connectionKeys.has(k) && JSON.stringify(patch[k]) !== JSON.stringify(this.settings[k]));
     this.settings = next;
     if (await this.run(() => api.setSettings(next)) && changed && this.status.running) this.pendingApply = true;
@@ -254,6 +287,7 @@ class App {
   async logout(): Promise<boolean> {
     if (!(await this.run(() => api.logout()))) return false;
     this.account = emptyAccount;
+    writeAccountCache(null);
     this.relays = [];
     this.servers = [];
     this.status = { ...emptyStatus, configured: false };
@@ -261,10 +295,6 @@ class App {
     this.error = null;
     this.notice = "";
     return true;
-  }
-
-  get recentSamples(): Sample[] {
-    return this.samples.slice(-MAX_SAMPLES);
   }
 }
 
