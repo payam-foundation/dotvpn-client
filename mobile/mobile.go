@@ -182,12 +182,18 @@ type session struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	eng    *client.Engine
+	// Set by Attach, guarded by mu.
+	tunDone chan struct{}
+	tunErr  error
+	run     func(tun.Device) error
 }
 
 var (
-	mu     sync.Mutex
-	cur    *session
-	status = "off"
+	mu  sync.Mutex
+	cur *session
+	// booting cancels a start still building its engine.
+	booting context.CancelFunc
+	status  = "off"
 	// lastUpgrade keeps the policy verdict after the session ends, so the
 	// blocker stays up once the tunnel is down.
 	lastUpgrade client.Upgrade
@@ -196,32 +202,57 @@ var (
 // newDevice wraps the VpnService descriptor; tests replace it.
 var newDevice = deviceFromFD
 
-// Start brings the tunnel up on tunFd (the descriptor from
-// VpnService.Builder.establish, ownership passes to Go). cfg is the YAML from
-// ImportInvite; dataDir is app-private storage for state.json and the server
-// list cache. It returns once the engine is running; Status reports the
-// carrier once connected.
-func Start(cfg string, dataDir string, tunFd int, p Protector) error {
+// Start boots the engine and keeps it connecting. It does not touch the OS:
+// the app calls Attach with the TUN descriptor once Status reports connected,
+// so the system VPN (key icon, catch-all route) only appears when traffic can
+// actually flow. cfg is the YAML from ImportInvite; dataDir is app-private
+// storage for state.json and the server list cache. Status reports the carrier
+// once connected.
+func Start(cfg string, dataDir string, p Protector) error {
+	return start(cfg, dataDir, p)
+}
+
+// Attach starts moving packets on tunFd (the descriptor from
+// VpnService.Builder.establish, ownership passes to Go). It fails when no
+// session is running or one is already attached; Stop or a failed Attach end
+// the session either way.
+func Attach(tunFd int) error {
 	dev, err := newDevice(tunFd)
 	if err != nil {
 		return err
 	}
-	if err := start(cfg, dataDir, dev, p); err != nil {
+	if err := attach(dev); err != nil {
 		_ = dev.Close()
 		return err
 	}
 	return nil
 }
 
-func start(cfg, dataDir string, dev tun.Device, p Protector) error {
+func start(cfg, dataDir string, p Protector) error {
 	if p == nil {
 		return errors.New("mobile: protector required")
 	}
+	// mu is not held while the engine boots: the first control refresh can
+	// block for a long time (control down), and Status/Stop must stay callable.
+	ctx, cancel := context.WithCancel(context.Background())
 	mu.Lock()
-	defer mu.Unlock()
-	if cur != nil {
+	if cur != nil || booting != nil {
+		mu.Unlock()
+		cancel()
 		return errors.New("mobile: already started")
 	}
+	booting, status = cancel, "connecting"
+	mu.Unlock()
+	ok := false
+	defer func() {
+		if ok {
+			return
+		}
+		cancel()
+		mu.Lock()
+		booting, status = nil, "off"
+		mu.Unlock()
+	}()
 	c, err := config.Parse([]byte(cfg))
 	if err != nil {
 		return fmt.Errorf("mobile: config: %w", err)
@@ -245,10 +276,8 @@ func start(cfg, dataDir string, dev tun.Device, p Protector) error {
 		DialContext: bypass.DialContext, Proxy: nil, ForceAttemptHTTP2: true,
 		TLSHandshakeTimeout: 10 * time.Second,
 	}}
-	ctx, cancel := context.WithCancel(context.Background())
 	eng, err := app.NewEngine(ctx, app.Params{Config: c, Dir: dataDir, Opts: opts, HTTP: ctl, Platform: "android", Version: appVersion, Log: log})
 	if err != nil {
-		cancel()
 		return err
 	}
 	rt, err := router.New(router.Config{
@@ -257,26 +286,41 @@ func start(cfg, dataDir string, dev tun.Device, p Protector) error {
 		DirectGeoIP: c.Routing.DirectGeoIP, DirectGeoSite: c.Routing.DirectGeoSite,
 	})
 	if err != nil {
-		cancel()
 		_ = eng.Close()
 		return err
 	}
 	s := &session{cancel: cancel, done: make(chan struct{}), eng: eng}
-	cur, status, lastUpgrade = s, "connecting", client.Upgrade{}
-	go func() {
-		defer close(s.done)
-		err := inttun.Run(ctx, inttun.Config{
+	s.run = func(dev tun.Device) error {
+		return inttun.Run(ctx, inttun.Config{
 			MTU: c.Tun.MTU, Tunnel: eng.DialContext, Packet: eng.DialPacket,
 			Bypass: bypass, Router: rt, Device: dev, Log: log,
 		})
-		cancel()
+	}
+	mu.Lock()
+	if ctx.Err() != nil { // Stop landed while booting
+		mu.Unlock()
+		_ = eng.Close()
+		return errors.New("mobile: stopped")
+	}
+	cur, booting, status, lastUpgrade = s, nil, "connecting", client.Upgrade{}
+	ok = true
+	mu.Unlock()
+	go func() {
+		defer close(s.done)
+		<-ctx.Done()
+		mu.Lock()
+		tunDone := s.tunDone
+		mu.Unlock()
+		if tunDone != nil {
+			<-tunDone // the descriptor is closed before Stop returns
+		}
 		_ = eng.Close()
 		mu.Lock()
 		if cur == s {
 			cur = nil
 			status = "off"
-			if err != nil {
-				status = "error: " + err.Error()
+			if s.tunErr != nil {
+				status = "error: " + s.tunErr.Error()
 			}
 		}
 		mu.Unlock()
@@ -302,6 +346,26 @@ func start(cfg, dataDir string, dev tun.Device, p Protector) error {
 	return nil
 }
 
+func attach(dev tun.Device) error {
+	mu.Lock()
+	defer mu.Unlock()
+	s := cur
+	if s == nil || s.tunDone != nil {
+		return errors.New("mobile: not started or already attached")
+	}
+	done := make(chan struct{})
+	s.tunDone = done
+	go func() {
+		err := s.run(dev)
+		mu.Lock()
+		s.tunErr = err
+		mu.Unlock()
+		close(done)
+		s.cancel() // a dead tunnel ends the session
+	}()
+	return nil
+}
+
 // ensureDNSPort appends :53 when dns is a bare IP or hostname.
 func ensureDNSPort(dns string) string {
 	dns = strings.TrimSpace(dns)
@@ -318,6 +382,9 @@ func ensureDNSPort(dns string) string {
 func Stop() {
 	mu.Lock()
 	s := cur
+	if booting != nil {
+		booting()
+	}
 	mu.Unlock()
 	if s == nil {
 		return

@@ -71,14 +71,23 @@ func TestStartStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &fakeProtector{}
-	if err := start(y, t.TempDir(), dev, p); err != nil {
+	if err := attach(dev); err == nil {
+		t.Error("attach before start accepted")
+	}
+	if err := start(y, t.TempDir(), p); err != nil {
 		t.Fatal(err)
 	}
 	if s := Status(); s != "connecting" {
 		t.Errorf("status = %q", s)
 	}
-	if err := start(y, t.TempDir(), dev, p); err == nil || !strings.Contains(err.Error(), "already") {
+	if err := start(y, t.TempDir(), p); err == nil || !strings.Contains(err.Error(), "already") {
 		t.Errorf("second start: %v", err)
+	}
+	if err := attach(dev); err != nil {
+		t.Fatal(err)
+	}
+	if err := attach(dev); err == nil {
+		t.Error("second attach accepted")
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for p.n.Load() == 0 && time.Now().Before(deadline) {
@@ -95,14 +104,13 @@ func TestStartStop(t *testing.T) {
 }
 
 func TestStartRejects(t *testing.T) {
-	if err := Start("tun: [", t.TempDir(), 3, &fakeProtector{}); err == nil {
+	if err := Attach(3); err == nil {
 		t.Error("device outside Android accepted")
 	}
-	dev, _, _ := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("198.18.0.1")}, nil, 1380)
-	if err := start("tun: [", t.TempDir(), dev, &fakeProtector{}); err == nil {
+	if err := start("tun: [", t.TempDir(), &fakeProtector{}); err == nil {
 		t.Error("bad config accepted")
 	}
-	if err := start("", t.TempDir(), dev, nil); err == nil {
+	if err := start("", t.TempDir(), nil); err == nil {
 		t.Error("nil protector accepted")
 	}
 }
