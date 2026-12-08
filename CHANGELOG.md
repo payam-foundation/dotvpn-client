@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/payam-foundation/dotvpn-client/compare/v0.8.0...v0.9.0) (2026-12-08)
+
+
+### Features
+
+* **desktop:** sync settings UI with Android and bump helper IPC ([#56](https://github.com/payam-foundation/dotvpn-client/issues/56)) ([1a96fbe](https://github.com/payam-foundation/dotvpn-client/commit/1a96fbef0a44ededa317422dd1079b7cb528d746))
+
 ## [0.8.0](https://github.com/payam-foundation/dotvpn-client/compare/v0.7.1...v0.8.0) (2026-12-08)
 
 
