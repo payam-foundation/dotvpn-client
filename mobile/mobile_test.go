@@ -125,14 +125,15 @@ func TestProbeHealthCarriesCountry(t *testing.T) {
 }
 
 func TestBuildReport(t *testing.T) {
-	r, err := BuildReport(`{"sdk":"34"}`, 30, "note", false)
+	dir := t.TempDir()
+	r, err := BuildReport(`{"sdk":"34"}`, 30, "note", false, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(r.ID) != 8 || len(r.Blob) == 0 || r.Armor == "" || r.Address != "report@dotvpn.org" {
 		t.Fatalf("bad report: %+v", r)
 	}
-	p, err := BuildReport("not json", 0, "", true)
+	p, err := BuildReport("not json", 0, "", true, dir)
 	if err != nil || len(p.Blob) != 0 || p.Preview == "" {
 		t.Fatalf("preview: %+v %v", p, err)
 	}

@@ -16,3 +16,8 @@ coverage.out
 !.env.example
 !.env.*.example
 !.env.mock
+# Local Wails build output
+desktop/Dot VPN.app/
+desktop/build/bin/
+desktop/dotvpn-desktop
+desktop/dotvpn-desktop.exe

@@ -22,6 +22,7 @@ func (h *Helper) Account() (ipc.Account, error) {
 	if err != nil {
 		return ipc.Account{}, err
 	}
+	go h.flushReports()
 	req, err := http.NewRequest(http.MethodGet, strings.TrimSuffix(base, "/")+"/v1/account", nil)
 	if err != nil {
 		return ipc.Account{}, err

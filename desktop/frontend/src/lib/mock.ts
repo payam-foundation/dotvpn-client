@@ -157,6 +157,25 @@ export const mockApi: Api = {
   }),
   revealReport: async () => {},
   discardReport: async () => {},
+  netcheckPreflight: async () => ({
+    ok: configured,
+    error: configured ? "" : "not configured",
+    tunnelUp: state === "connected" || state === "connecting",
+    capturePath: false,
+    configured,
+  }),
+  runNetcheck: async (_note) => {
+    await new Promise((r) => setTimeout(r, frozen ? 60_000 : 900));
+    return {
+      id: "NETCHK01",
+      address: "report@dotvpn.org",
+      preview: "kind: netcheck\n",
+      armor: "-----BEGIN LOG-----\nMOCK\n-----END LOG-----",
+      queued: true,
+      uploaded: true,
+    };
+  },
+  flushReports: async () => 0,
   openUpdate: async () => {},
   installHelper: async () => {
     await new Promise((r) => setTimeout(r, frozen ? 60_000 : 600));

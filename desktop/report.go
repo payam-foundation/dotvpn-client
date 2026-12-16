@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/payam-foundation/dotvpn-client/internal/ipc"
 	"github.com/payam-foundation/dotvpn-client/internal/report"
@@ -20,10 +21,11 @@ import (
 // ReportView is what the report dialog shows. The sealed blob stays on disk;
 // only its armored text crosses to the window (for chat users).
 type ReportView struct {
-	ID      string `json:"id"`
-	Address string `json:"address"`
-	Preview string `json:"preview,omitempty"`
-	Armor   string `json:"armor,omitempty"`
+	ID       string `json:"id"`
+	Address  string `json:"address"`
+	Preview  string `json:"preview,omitempty"`
+	Armor    string `json:"armor,omitempty"`
+	Uploaded bool   `json:"uploaded,omitempty"`
 }
 
 var reportID = regexp.MustCompile(`^[2-9A-Z]{8}$`)
@@ -47,7 +49,35 @@ func (s *AppService) BuildReport(ctx context.Context, windowMin int, note string
 	if err != nil {
 		return ReportView{}, toErr(err)
 	}
-	v := ReportView{ID: r.ID, Address: report.Address, Preview: r.Preview}
+	return s.materializeReport(r, preview)
+}
+
+// NetcheckPreflight asks whether the ISP path is clear for a network test.
+func (s *AppService) NetcheckPreflight(ctx context.Context) (ipc.NetcheckPreflightResult, error) {
+	r, err := s.d.ipc.NetcheckPreflight(ctx)
+	return r, toErr(err)
+}
+
+// RunNetcheck runs the ISP-path suite; the sealed file is written like BuildReport.
+func (s *AppService) RunNetcheck(ctx context.Context, note string) (ReportView, error) {
+	// Helper may disconnect, clear kill switch, and probe for up to ~90s.
+	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	r, err := s.d.ipc.RunNetcheck(ctx, ipc.RunNetcheckParams{Note: note})
+	if err != nil {
+		return ReportView{}, toErr(err)
+	}
+	return s.materializeReport(r, false)
+}
+
+// FlushReports asks the helper to upload queued sealed reports.
+func (s *AppService) FlushReports(ctx context.Context) (int, error) {
+	n, err := s.d.ipc.FlushReports(ctx)
+	return n, toErr(err)
+}
+
+func (s *AppService) materializeReport(r ipc.ReportResult, preview bool) (ReportView, error) {
+	v := ReportView{ID: r.ID, Address: report.Address, Preview: r.Preview, Uploaded: r.Uploaded}
 	if preview {
 		return v, nil
 	}

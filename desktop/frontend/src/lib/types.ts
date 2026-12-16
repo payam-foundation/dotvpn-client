@@ -110,6 +110,15 @@ export interface ReportView {
   address: string;
   preview?: string;
   armor?: string;
+  uploaded?: boolean;
+}
+
+export interface NetcheckPreflight {
+  ok: boolean;
+  error?: string;
+  tunnelUp: boolean;
+  capturePath: boolean;
+  configured: boolean;
 }
 
 export type Lang = "en" | "fa";

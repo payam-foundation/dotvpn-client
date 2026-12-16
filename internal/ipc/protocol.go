@@ -26,8 +26,11 @@ const (
 	MethodRemoveRelay = "RemoveRelay"
 	MethodAds         = "Ads"
 	MethodLogout      = "Logout"
-	MethodBuildReport = "BuildReport"
-	MethodProbe       = "ProbeServers"
+	MethodBuildReport       = "BuildReport"
+	MethodProbe             = "ProbeServers"
+	MethodNetcheckPreflight = "NetcheckPreflight"
+	MethodRunNetcheck       = "RunNetcheck"
+	MethodFlushReports      = "FlushReports"
 )
 
 // maxLine bounds one request or response; an invite is a few KB.
@@ -107,4 +110,10 @@ type Backend interface {
 	Logout() error
 	// BuildReport seals the recent scrubbed logs for the user to email.
 	BuildReport(BuildReportParams) (ReportResult, error)
+	// NetcheckPreflight checks tunnel / kill-switch before a network test.
+	NetcheckPreflight() NetcheckPreflightResult
+	// RunNetcheck runs the ISP-path suite and seals a netcheck report.
+	RunNetcheck(RunNetcheckParams) (ReportResult, error)
+	// FlushReports uploads queued sealed reports to the control plane.
+	FlushReports() (int, error)
 }

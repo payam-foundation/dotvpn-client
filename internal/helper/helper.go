@@ -542,7 +542,12 @@ func (h *Helper) BuildReport(p ipc.BuildReportParams) (ipc.ReportResult, error) 
 	if err != nil {
 		return ipc.ReportResult{}, err
 	}
-	return ipc.ReportResult{ID: r.ID, Blob: r.Blob, Preview: r.Preview}, nil
+	queued := false
+	if !p.Preview {
+		queued = h.enqueue(r) == nil
+		go h.flushReports()
+	}
+	return ipc.ReportResult{ID: r.ID, Kind: r.Kind, Blob: r.Blob, Preview: r.Preview, Queued: queued}, nil
 }
 
 // dnsForPreset maps a UI preset to the stored DNS field. For "system" the

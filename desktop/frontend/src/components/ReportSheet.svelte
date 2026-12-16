@@ -22,6 +22,7 @@
     busy = true;
     try {
       built = await api.buildReport(win, note, false);
+      void api.flushReports().catch(() => undefined);
       try {
         await api.revealReport(built.id);
       } catch {
