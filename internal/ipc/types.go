@@ -13,7 +13,7 @@ import "time"
 // Version is the protocol version; client and helper must match.
 // Bump when the helper binary must be reinstalled for a protocol or
 // behavior change the desktop cannot paper over.
-const Version = 13
+const Version = 14
 
 // State is where the connection is in its life.
 type State string
@@ -187,7 +187,24 @@ type BuildReportParams struct {
 // ReportResult is a built report. Blob is the sealed file content (base64 on
 // the wire); Preview is what the blob would contain, shown before sending.
 type ReportResult struct {
-	ID      string `json:"id"`
-	Blob    []byte `json:"blob,omitempty"`
-	Preview string `json:"preview,omitempty"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind,omitempty"`
+	Blob     []byte `json:"blob,omitempty"`
+	Preview  string `json:"preview,omitempty"`
+	Queued   bool   `json:"queued,omitempty"`
+	Uploaded bool   `json:"uploaded,omitempty"` // flush to control succeeded
+}
+
+// NetcheckPreflightResult is whether the ISP path is clear for a network test.
+type NetcheckPreflightResult struct {
+	OK          bool   `json:"ok"`
+	Error       string `json:"error,omitempty"`
+	TunnelUp    bool   `json:"tunnelUp"`
+	CapturePath bool   `json:"capturePath"`
+	Configured  bool   `json:"configured"`
+}
+
+// RunNetcheckParams configures a network test run.
+type RunNetcheckParams struct {
+	Note string `json:"note,omitempty"`
 }

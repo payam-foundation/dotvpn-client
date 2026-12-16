@@ -201,6 +201,13 @@
       </div>
     </div>
     {#if app.info.trayHidden}<p class="caption warning">{t(lang, "settings.noTray")}</p>{/if}
+    <button class="card report-entry" type="button" onclick={() => { app.error = null; app.view = "netcheck"; app.netcheckOpen = true; }}>
+      <span class="name">
+        <span class="small">{t(lang, "netcheck.title")}</span>
+        <span class="caption muted">{t(lang, "netcheck.entryHint")}</span>
+      </span>
+      <span class="chev-fwd muted" aria-hidden="true">›</span>
+    </button>
     <button class="card report-entry" type="button" onclick={() => { app.error = null; app.reportOpen = true; }}>
       <span class="name">
         <span class="small">{t(lang, "report.title")}</span>

@@ -1,5 +1,19 @@
 import { Call, Clipboard, Events } from "@wailsio/runtime";
-import type { Account, Ad, AppError, ImportResult, Info, InviteResult, Prefs, Relay, ReportView, Server, Settings, Status } from "./types";
+import type {
+  Account,
+  Ad,
+  AppError,
+  ImportResult,
+  Info,
+  InviteResult,
+  NetcheckPreflight,
+  Prefs,
+  Relay,
+  ReportView,
+  Server,
+  Settings,
+  Status,
+} from "./types";
 
 export type EventMap = {
   status: Status;
@@ -22,6 +36,9 @@ export interface Api {
   buildReport(windowMin: number, note: string, preview: boolean): Promise<ReportView>;
   revealReport(id: string): Promise<void>;
   discardReport(id: string): Promise<void>;
+  netcheckPreflight(): Promise<NetcheckPreflight>;
+  runNetcheck(note: string): Promise<ReportView>;
+  flushReports(): Promise<number>;
   openUpdate(url: string): Promise<void>;
   installHelper(): Promise<void>;
   removeHelper(): Promise<void>;
@@ -54,6 +71,9 @@ const wails: Api = {
   buildReport: (w, note, preview) => call("BuildReport", w, note, preview),
   revealReport: (id) => call("RevealReport", id),
   discardReport: (id) => call("DiscardReport", id),
+  netcheckPreflight: () => call("NetcheckPreflight"),
+  runNetcheck: (note) => call("RunNetcheck", note),
+  flushReports: () => call("FlushReports"),
   openUpdate: (url) => call("OpenUpdate", url),
   installHelper: () => call("InstallHelper"),
   removeHelper: () => call("RemoveHelper"),

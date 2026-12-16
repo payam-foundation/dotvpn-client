@@ -9,6 +9,7 @@
   import Account from "./screens/Account.svelte";
   import Home from "./screens/Home.svelte";
   import Invite from "./screens/Invite.svelte";
+  import Netcheck from "./screens/Netcheck.svelte";
   import Relay from "./screens/Relay.svelte";
   import Settings from "./screens/Settings.svelte";
   import Setup from "./screens/Setup.svelte";
@@ -22,7 +23,7 @@
   const openUpdate = () => app.run(() => api.openUpdate(app.status.updateUrl ?? ""));
   // Until the helper is installed and an invite imported there is nothing to
   // navigate: show the one action that gets the user there.
-  const firstRun = $derived(app.ready && (app.helper === false || !app.status.configured) && app.view !== "settings" && app.view !== "invite");
+  const firstRun = $derived(app.ready && (app.helper === false || !app.status.configured) && app.view !== "settings" && app.view !== "invite" && app.view !== "netcheck");
 
   $effect(() => {
     document.documentElement.lang = lang;
@@ -65,6 +66,8 @@
         <Relay />
       {:else if app.view === "invite"}
         <Invite />
+      {:else if app.view === "netcheck"}
+        <Netcheck />
       {:else}
         <Settings />
       {/if}
@@ -82,7 +85,11 @@
     {#if !firstRun && !blocked}
       <nav aria-label="Dot VPN">
         {#each tabs as tab}
-          <button class="tab" aria-current={app.view === tab.id ? "page" : undefined} onclick={() => { app.error = null; app.notice = ""; app.view = tab.id; }}>
+          <button
+            class="tab"
+            aria-current={app.view === tab.id || (app.view === "netcheck" && tab.id === "settings") ? "page" : undefined}
+            onclick={() => { app.error = null; app.notice = ""; app.netcheckOpen = false; app.view = tab.id; }}
+          >
             <Icon name={tab.icon} size={22} />
             <span class="caption">{t(lang, tab.key)}</span>
           </button>

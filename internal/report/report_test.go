@@ -170,6 +170,45 @@ func TestBuildPreviewOnly(t *testing.T) {
 	}
 }
 
+func TestBuildNetcheck(t *testing.T) {
+	priv, err := seal.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Build(Options{
+		Kind:         KindNetcheck,
+		NetcheckJSON: `{"schema_version":1,"dns":[]}`,
+		Events:       diag.Bundle{Platform: "android", AppVersion: "9"},
+		Key:          priv.Public().String(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kind != KindNetcheck {
+		t.Fatalf("kind %q", res.Kind)
+	}
+	plain, err := seal.Open(priv, project, res.Blob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := envelope.Unmarshal(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env.Kind != KindNetcheck {
+		t.Fatalf("env kind %q", env.Kind)
+	}
+	found := false
+	for _, s := range env.Sections {
+		if s.Name == "netcheck" && strings.Contains(s.Data, "schema_version") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("missing netcheck section: %s", plain)
+	}
+}
+
 func TestBuildNoteCap(t *testing.T) {
 	res, err := Build(Options{PreviewOnly: true, Note: strings.Repeat("é", 2000)})
 	if err != nil || strings.Count(res.Preview, "é") > maxNote/2 {

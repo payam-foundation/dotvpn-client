@@ -27,6 +27,12 @@ const (
 	fileStart = "r-"
 )
 
+// Kind values for the sealed envelope.
+const (
+	KindReport   = "report"
+	KindNetcheck = "netcheck"
+)
+
 // Options configures Build.
 type Options struct {
 	Window time.Duration     // log window; default 60 min
@@ -34,6 +40,10 @@ type Options struct {
 	Meta   map[string]string // extra platform metadata (SDK, model, network)
 	Logs   *Ring             // nil = no log section
 	Events diag.Bundle       // coded events from diag.Ring
+	// Kind is the envelope kind (report|netcheck). Empty means KindReport.
+	Kind string
+	// NetcheckJSON is the netcheck Result JSON (section "netcheck").
+	NetcheckJSON string
 	// PreviewOnly skips sealing; Result carries only ID and Preview.
 	PreviewOnly bool
 	// Key overrides the active public key (tests).
@@ -43,6 +53,7 @@ type Options struct {
 // Result is a built report.
 type Result struct {
 	ID      string
+	Kind    string
 	Blob    []byte // sealed, opaque
 	Armor   string // armored Blob for pasting into chats
 	Preview string // plaintext the user can inspect before sending
@@ -109,12 +120,19 @@ func Build(o Options) (Result, error) {
 			delete(meta, k)
 		}
 	}
+	kind := o.Kind
+	if kind == "" {
+		kind = KindReport
+	}
+	if kind != KindReport && kind != KindNetcheck {
+		return Result{}, fmt.Errorf("report: bad kind %q", kind)
+	}
 	ev, err := json.Marshal(o.Events)
 	if err != nil {
 		return Result{}, err
 	}
 	env := &envelope.Envelope{
-		Project: project, Kind: "report", ID: id, Created: now, Meta: meta,
+		Project: project, Kind: kind, ID: id, Created: now, Meta: meta,
 		Sections: []envelope.Section{{Name: "events", MIME: "application/json", Data: string(ev)}},
 	}
 	if o.Logs != nil {
@@ -122,12 +140,17 @@ func Build(o Options) (Result, error) {
 			Name: "log", MIME: "text/plain", Data: strings.Join(o.Logs.Snapshot(o.Window), "\n"),
 		})
 	}
+	if nc := strings.TrimSpace(o.NetcheckJSON); nc != "" {
+		env.Sections = append(env.Sections, envelope.Section{
+			Name: "netcheck", MIME: "application/json", Data: nc,
+		})
+	}
 	if note := strings.TrimSpace(o.Note); note != "" {
 		env.Sections = append(env.Sections, envelope.Section{
 			Name: "note", MIME: "text/plain", Data: truncate(note, maxNote),
 		})
 	}
-	res := Result{ID: id, Preview: preview(env)}
+	res := Result{ID: id, Kind: kind, Preview: preview(env)}
 	if o.PreviewOnly {
 		return res, nil
 	}

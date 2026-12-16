@@ -172,6 +172,18 @@ func (s *server) call(req request) (any, error) {
 			return nil, err
 		}
 		return b.BuildReport(p)
+	case MethodNetcheckPreflight:
+		return b.NetcheckPreflight(), nil
+	case MethodRunNetcheck:
+		var p RunNetcheckParams
+		if len(req.Params) > 0 {
+			if err := json.Unmarshal(req.Params, &p); err != nil {
+				return nil, err
+			}
+		}
+		return b.RunNetcheck(p)
+	case MethodFlushReports:
+		return b.FlushReports()
 	}
 	return nil, errors.New("unknown method " + req.Method)
 }

@@ -99,6 +99,13 @@ func (f *fake) BuildReport(p BuildReportParams) (ReportResult, error) {
 	}
 	return ReportResult{ID: "ABCD2345", Blob: []byte{0, 1, 2, 255}}, nil
 }
+func (f *fake) NetcheckPreflight() NetcheckPreflightResult {
+	return NetcheckPreflightResult{OK: true, Configured: true}
+}
+func (f *fake) RunNetcheck(RunNetcheckParams) (ReportResult, error) {
+	return ReportResult{ID: "NETCHK01", Kind: "netcheck", Blob: []byte{1}, Queued: true}, nil
+}
+func (f *fake) FlushReports() (int, error) { return 0, nil }
 
 func start(t *testing.T) (*Client, *fake) {
 	t.Helper()

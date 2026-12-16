@@ -102,7 +102,11 @@ go install github.com/payam-foundation/dotvpn-client/cmd/dotvpn@vX.Y.Z
 
 ## Desktop app
 
-A tray app for macOS, Linux and Windows (`desktop/`, Wails + Svelte). It is unprivileged and talks to a helper service that holds the tunnel and kill switch, so quitting the app does not drop the tunnel and a GUI crash does not leak. Nav is **Home | Account | Relay | Settings**. Home uses a centered on/off switch (ink, never lime), node picker, kill switch, and via-relay / exit-IP when known. Account and Relay call `GET /v1/account` and `GET /v1/relays` through the helper; Settings covers App, Connection (protocols + bypass), DNS presets, Report a problem (an encrypted file to email), and optional crash reports (off by default; Sentry `dv-desktop`).
+A tray app for macOS, Linux and Windows (`desktop/`, Wails + Svelte). It is unprivileged and talks to a helper service that holds the tunnel and kill switch, so quitting the app does not drop the tunnel and a GUI crash does not leak. Nav is **Home | Account | Relay | Settings**. Home uses a centered on/off switch (ink, never lime), node picker, kill switch, and via-relay / exit-IP when known. Account and Relay call `GET /v1/account` and `GET /v1/relays` through the helper; Settings covers App, Connection (protocols + bypass), DNS presets, **Network test** (ISP-path probes sealed as `kind=netcheck`), Report a problem (encrypted file to email or upload), and optional crash reports (off by default; Sentry `dv-desktop`).
+
+### Network test
+
+Settings → Network test disconnects Dot VPN (and clears the desktop kill switch for the run) so probes use the real ISP path: public IP, DNS, control reachability, carrier ladder, destinations, and a short throughput sample. The result is sealed to the report public key (fingerprint in the release notes) and queued for `POST /v1/reports`. If control is unreachable with the tunnel down, email the sealed `r-*.dat` to `report@dotvpn.org`. Operators download the opaque blob from the hub and open it offline with [log-decypher](https://github.com/payam-foundation/log-decypher). Desktop progress steps are paced locally (no IPC step stream); Android reports real `OnStep` events.
 
 1. Open the app and choose **Set up Dot VPN**. The helper is embedded in the app; this copies it to a root-owned system path and registers the service, with one OS admin prompt. Nothing else to download.
 2. Paste an invite from Account (or first-run), or click a `dv://` link.
@@ -121,6 +125,8 @@ dotvpn disconnect
 Build the app (needs CGO; GTK 4 + WebKitGTK 6 on Linux, WebView2 on Windows):
 
 ```sh
+make test              # full Go suite
+make netcheck-test     # netcheck + report queue packages
 cd desktop/frontend && pnpm install && pnpm build
 cd .. && GOWORK=off go generate ./... && GOWORK=off CGO_ENABLED=1 go build -o dotvpn-desktop .
 ```

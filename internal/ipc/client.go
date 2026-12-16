@@ -160,6 +160,29 @@ func (c *Client) BuildReport(ctx context.Context, p BuildReportParams) (r Report
 	return
 }
 
+// NetcheckPreflight asks whether the ISP path is clear for a network test.
+func (c *Client) NetcheckPreflight(ctx context.Context) (r NetcheckPreflightResult, err error) {
+	err = c.call(ctx, MethodNetcheckPreflight, nil, &r)
+	return
+}
+
+// RunNetcheck runs the ISP-path suite and returns a sealed netcheck report.
+// The helper may take up to ~90s; use a longer deadline than the default call.
+func (c *Client) RunNetcheck(ctx context.Context, p RunNetcheckParams) (r ReportResult, err error) {
+	cc := *c
+	if cc.Timeout == 0 || cc.Timeout < 120*time.Second {
+		cc.Timeout = 120 * time.Second
+	}
+	err = cc.call(ctx, MethodRunNetcheck, p, &r)
+	return
+}
+
+// FlushReports uploads queued sealed reports; the result is how many were sent.
+func (c *Client) FlushReports(ctx context.Context) (n int, err error) {
+	err = c.call(ctx, MethodFlushReports, nil, &n)
+	return
+}
+
 // Logout clears the saved invite/account and stops any session.
 func (c *Client) Logout(ctx context.Context) error {
 	return c.call(ctx, MethodLogout, nil, nil)

@@ -17,7 +17,7 @@ import {
 } from "./types";
 
 export type Tab = "home" | "account" | "relay" | "settings";
-export type View = Tab | "invite";
+export type View = Tab | "invite" | "netcheck";
 export type SettingsPage = "app" | "connection" | "dns" | "bypass" | "routing";
 
 const connectionKeys = new Set<keyof Settings>(["fullTunnel", "killSwitch", "listen", "dns", "dnsPreset", "doh", "shaping", "fragment", "useRelays", "carriers", "directDomains", "directCidrs"]);
@@ -68,6 +68,7 @@ class App {
   pickerOpen = $state(false);
   /** Report-a-problem dialog in Settings. */
   reportOpen = $state(false);
+  netcheckOpen = $state(false);
   /** Wall clock, ticking once a second so uptime moves. */
   now = $state(Date.now());
   /** A failed action, shown inline where it happened. */

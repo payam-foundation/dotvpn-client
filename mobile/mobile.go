@@ -109,6 +109,7 @@ func ProbeServers(cfgYAML, dataDir string, p Protector) (string, error) {
 	if p == nil {
 		return "", errors.New("mobile: protector required")
 	}
+	rememberDataDir(dataDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
@@ -209,6 +210,7 @@ var newDevice = deviceFromFD
 // storage for state.json and the server list cache. Status reports the carrier
 // once connected.
 func Start(cfg string, dataDir string, p Protector) error {
+	rememberDataDir(dataDir)
 	return start(cfg, dataDir, p)
 }
 
@@ -475,17 +477,20 @@ func formatConnected(info client.Info) string {
 // Report is a built report for the Android shell. Blob is the sealed file,
 // Armor its pasteable text form, Preview what the blob contains.
 type Report struct {
-	ID      string
-	Address string
-	Blob    []byte
-	Armor   string
-	Preview string
+	ID       string
+	Address  string
+	Blob     []byte
+	Armor    string
+	Preview  string
+	Uploaded bool // true when the sealed report reached control
 }
 
 // BuildReport seals the recent scrubbed logs. metaJSON is a flat string map
 // of device facts (SDK, model, network type) from the shell; bad JSON is
-// ignored. With previewOnly only ID and Preview are filled.
-func BuildReport(metaJSON string, windowMin int, note string, previewOnly bool) (*Report, error) {
+// ignored. dataDir is the app files dir for the local report queue.
+// With previewOnly only ID and Preview are filled.
+func BuildReport(metaJSON string, windowMin int, note string, previewOnly bool, dataDir string) (*Report, error) {
+	rememberDataDir(dataDir)
 	var meta map[string]string
 	_ = json.Unmarshal([]byte(metaJSON), &meta)
 	w := time.Duration(windowMin) * time.Minute
@@ -500,6 +505,11 @@ func BuildReport(metaJSON string, windowMin int, note string, previewOnly bool) 
 	})
 	if err != nil {
 		return nil, err
+	}
+	if !previewOnly {
+		if err := enqueueReport(dataDir, r); err != nil {
+			slog.Default().Warn("report queue", "err", err)
+		}
 	}
 	return &Report{ID: r.ID, Address: report.Address, Blob: r.Blob, Armor: r.Armor, Preview: r.Preview}, nil
 }
