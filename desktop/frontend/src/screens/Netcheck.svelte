@@ -43,12 +43,15 @@
       const elapsed = Date.now() - startedAt;
       let idx = 0;
       for (let i = 0; i < stepAtMs.length; i++) {
-        if (elapsed >= stepAtMs[i]) idx = i;
+        const at = stepAtMs[i] ?? 0;
+        if (elapsed >= at) idx = i;
       }
       // Never invent the finish step — that lands when RunNetcheck returns.
       stepIdx = Math.min(idx, steps.length - 2);
-      const span = stepAtMs[Math.min(stepIdx + 1, stepAtMs.length - 1)] - stepAtMs[stepIdx] || 4000;
-      const into = Math.min(1, (elapsed - stepAtMs[stepIdx]) / span);
+      const curAt = stepAtMs[stepIdx] ?? 0;
+      const nextAt = stepAtMs[Math.min(stepIdx + 1, stepAtMs.length - 1)] ?? curAt + 4000;
+      const span = nextAt - curAt || 4000;
+      const into = Math.min(1, (elapsed - curAt) / span);
       const base = (stepIdx + into * 0.85) / steps.length;
       progress = Math.max(progress, Math.min(0.9, base));
     }, 250);

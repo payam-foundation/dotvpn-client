@@ -1,6 +1,6 @@
 module github.com/payam-foundation/dotvpn-client/desktop
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/godbus/dbus/v5 v5.2.4
@@ -18,7 +18,7 @@ require (
 	golang.org/x/image v0.45.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.47.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 )
 
 replace github.com/payam-foundation/dotvpn-client => ../
