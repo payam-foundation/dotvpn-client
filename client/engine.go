@@ -717,9 +717,12 @@ func (e *Engine) raceTier(ctx context.Context, tier []transport.Endpoint, stagge
 				return r.s, r.ep, nil
 			}
 			e.cfg.Log.Debug("endpoint failed", "endpoint", r.ep.Label(), "err", r.err)
-			if ctx.Err() == nil { // an attempt cancelled by a roam is not an endpoint fault
+			full := errors.Is(r.err, transport.ErrFull)
+			// A cancelled attempt is not a fault — except ErrFull, which is
+			// the node's own signal and must cool even if another rung already won.
+			if full || ctx.Err() == nil {
 				e.mu.Lock()
-				e.markCoolLocked(key(r.ep), errors.Is(r.err, transport.ErrFull))
+				e.markCoolLocked(key(r.ep), full)
 				e.mu.Unlock()
 				e.persistCool()
 			}
