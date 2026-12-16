@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/payam-foundation/dotvpn-client/compare/v0.9.0...v0.10.0) (2026-12-16)
+
+
+### Added
+
+* Network test (netcheck) sealed reports ([#62](https://github.com/payam-foundation/dotvpn-client/issues/62)) ([50c43b8](https://github.com/payam-foundation/dotvpn-client/commit/50c43b8e392e667e8c11c04f29dc81b0a5fda494))
+
 ## [0.9.0](https://github.com/payam-foundation/dotvpn-client/compare/v0.8.0...v0.9.0) (2026-12-08)
 
 
